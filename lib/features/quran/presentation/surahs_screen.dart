@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
 import 'package:rafiq/features/quran/presentation/surah_details_screen.dart';
+import 'package:rafiq/features/mushaf/presentation/mushaf_reader_screen.dart';
 
 class SurahsScreen extends ConsumerWidget {
   const SurahsScreen({super.key});
@@ -14,6 +15,19 @@ class SurahsScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('القرآن الكريم'),
         centerTitle: true,
+        actions: [
+          IconButton(
+            tooltip: 'فتح المصحف',
+            icon: const Icon(Icons.menu_book),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const MushafReaderScreen(),
+                ),
+              );
+            },
+          ),
+        ],
       ),
       body: state.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -29,21 +43,30 @@ class SurahsScreen extends ConsumerWidget {
           return ListView.separated(
             itemCount: surahs.length,
             padding: const EdgeInsets.symmetric(vertical: 8),
-            separatorBuilder: (_, __) => const Divider(height: 1, indent: 16, endIndent: 16),
+            separatorBuilder: (_, __) =>
+                const Divider(height: 1, indent: 16, endIndent: 16),
             itemBuilder: (context, index) {
               final surah = surahs[index];
               return ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-                leading: CircleAvatar(
-                  child: Text('${surah.number}'),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 5,
                 ),
+                leading: CircleAvatar(child: Text('${surah.number}')),
                 title: Text(
                   surah.name,
                   textDirection: TextDirection.rtl,
-                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 subtitle: Text(
-                  '${surah.englishName} • ${surah.numberOfAyahs} آية • ${surah.revelationType == 'Meccan' ? 'مكية' : surah.revelationType == 'Medinan' ? 'مدنية' : surah.revelationType}',
+                  '${surah.englishName} • ${surah.numberOfAyahs} آية • ${surah.revelationType == 'Meccan'
+                      ? 'مكية'
+                      : surah.revelationType == 'Medinan'
+                      ? 'مدنية'
+                      : surah.revelationType}',
                 ),
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () {

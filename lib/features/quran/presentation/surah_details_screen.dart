@@ -28,12 +28,21 @@ class SurahDetailsScreen extends ConsumerWidget {
                 const Icon(Icons.wifi_off, size: 42),
                 const SizedBox(height: 12),
                 const Text(
-                  'تعذر تحميل آيات السورة. تحقق من اتصال الإنترنت ثم حاول مرة أخرى.',
+                  'تعذر تحميل آيات السورة.',
                   textAlign: TextAlign.center,
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                ),
+                const SizedBox(height: 10),
+                SelectableText(
+                  _readableError(error),
+                  textAlign: TextAlign.center,
+                  textDirection: TextDirection.ltr,
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
                 FilledButton.icon(
-                  onPressed: () => ref.invalidate(surahAyahsProvider(surah.number)),
+                  onPressed: () =>
+                      ref.invalidate(surahAyahsProvider(surah.number)),
                   icon: const Icon(Icons.refresh),
                   label: const Text('إعادة المحاولة'),
                 ),
@@ -43,7 +52,9 @@ class SurahDetailsScreen extends ConsumerWidget {
         ),
         data: (ayahs) {
           if (ayahs.isEmpty) {
-            return const Center(child: Text('لم يتم العثور على آيات لهذه السورة'));
+            return const Center(
+              child: Text('لم يتم العثور على آيات لهذه السورة'),
+            );
           }
 
           return ListView(
@@ -55,16 +66,21 @@ class SurahDetailsScreen extends ConsumerWidget {
                 decoration: BoxDecoration(
                   color: Theme.of(context).colorScheme.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 22),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 22,
+                  ),
                   child: _AyahFlow(ayahs: ayahs),
                 ),
               ),
               const SizedBox(height: 12),
               Text(
-                'النص معروض كما ورد من مصدر البيانات دون إعادة صياغة أو تطبيع.',
+                'النص معروض كما ورد من مصدر البيانات(alquran.cloud) دون إعادة صياغة أو تطبيع.',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -78,6 +94,17 @@ class SurahDetailsScreen extends ConsumerWidget {
   }
 }
 
+String _readableError(Object error) {
+  final message = error.toString();
+  if (message.startsWith('NetworkFailure: ')) {
+    return message.substring('NetworkFailure: '.length);
+  }
+  if (message.startsWith('ApiFailure: ')) {
+    return message.substring('ApiFailure: '.length);
+  }
+  return message;
+}
+
 class _SurahHeader extends StatelessWidget {
   const _SurahHeader({required this.surah});
 
@@ -89,8 +116,8 @@ class _SurahHeader extends StatelessWidget {
     final revelation = isMeccan
         ? 'مكية'
         : surah.revelationType.toLowerCase() == 'medinan'
-            ? 'مدنية'
-            : surah.revelationType;
+        ? 'مدنية'
+        : surah.revelationType;
 
     return Container(
       width: double.infinity,
@@ -104,9 +131,8 @@ class _SurahHeader extends StatelessWidget {
           Text(
             surah.name,
             textDirection: TextDirection.rtl,
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 6),
           Text(surah.englishName),
@@ -151,10 +177,7 @@ class _AyahFlow extends StatelessWidget {
                   shape: BoxShape.circle,
                   border: Border.all(color: markerColor),
                 ),
-                child: Text(
-                  '${ayah.numberInSurah}',
-                  style: markerTextStyle,
-                ),
+                child: Text('${ayah.numberInSurah}', style: markerTextStyle),
               ),
             ),
             const TextSpan(text: ' '),
