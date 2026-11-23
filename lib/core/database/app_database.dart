@@ -15,7 +15,7 @@ class Surahs extends Table {
 }
 
 class Ayahs extends Table {
-  IntColumn get number => integer()(); // Global ayah number
+  IntColumn get number => integer()();
   IntColumn get surahNumber => integer().references(Surahs, #number)();
   IntColumn get numberInSurah => integer()();
   IntColumn get juz => integer()();
@@ -108,10 +108,23 @@ class SyncStates extends Table {
   Set<Column> get primaryKey => {resource};
 }
 
-@DriftDatabase(tables: [Surahs, Ayahs, Editions, AyahTexts, Bookmarks,
-  ReadingPositions, MemorizationPlans, MemorizationTasks, MemorizationLogs, SyncStates])
+@DriftDatabase(
+  tables: [
+    Surahs,
+    Ayahs,
+    Editions,
+    AyahTexts,
+    Bookmarks,
+    ReadingPositions,
+    MemorizationPlans,
+    MemorizationTasks,
+    MemorizationLogs,
+    SyncStates,
+  ],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(driftDatabase(name: 'rafiq_quran'));
+
   @override
   int get schemaVersion => 1;
 
@@ -129,14 +142,139 @@ class AppDatabase extends _$AppDatabase {
       into(ayahTexts).insertOnConflictUpdate(row);
 
   Future<List<Ayah>> getAyahsForPage(int pageNumber) =>
-      (select(ayahs)..where((t) => t.page.equals(pageNumber))..orderBy([(t) => OrderingTerm.asc(t.number)])).get();
+      (select(ayahs)
+            ..where((t) => t.page.equals(pageNumber))
+            ..orderBy([(t) => OrderingTerm.asc(t.number)]))
+          .get();
 
   Future<void> saveBookmark(BookmarksCompanion row) =>
       into(bookmarks).insertOnConflictUpdate(row);
 
-  Future<List<Bookmark>> getBookmarks() =>
-      (select(bookmarks)..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).get();
+  Future<List<Bookmark>> getBookmarks() => (select(
+    bookmarks,
+  )..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).get();
 
   Future<int> deleteBookmark(String id) =>
       (delete(bookmarks)..where((t) => t.id.equals(id))).go();
+
+  /// Creates small local tables dedicated to the QVP Mushaf reader.
+  /// They are intentionally independent from the API Ayahs table so the
+  /// reader can persist a page even before Quran metadata has been cached.
+  Future<void> ensureMushafStorage() async {
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS rafiq_mushaf_reading_position (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        page INTEGER NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS rafiq_mushaf_bookmarks (
+        id TEXT PRIMARY KEY NOT NULL,
+        page INTEGER NOT NULL,
+        surah INTEGER NOT NULL,
+        ayah INTEGER NOT NULL,
+        word INTEGER NOT NULL,
+        word_text TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> saveMushafReadingPosition(int page) async {
+    await ensureMushafStorage();
+
+    await customStatement(
+      '''
+    INSERT INTO rafiq_mushaf_reading_position (id, page, updated_at)
+    VALUES (1, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      page = excluded.page,
+      updated_at = excluded.updated_at
+    ''',
+      [page, DateTime.now().toIso8601String()],
+    );
+  }
+
+  Future<int?> getLastMushafPage() async {
+    await ensureMushafStorage();
+    final rows = await customSelect(
+      'SELECT page FROM rafiq_mushaf_reading_position WHERE id = 1 LIMIT 1',
+    ).get();
+    if (rows.isEmpty) return null;
+    return rows.first.read<int>('page');
+  }
+
+  Future<void> saveMushafBookmark({
+    required String id,
+    required int page,
+    required int surah,
+    required int ayah,
+    required int word,
+    required String wordText,
+    String title = '',
+  }) async {
+    await ensureMushafStorage();
+
+    await customStatement(
+      '''
+    INSERT INTO rafiq_mushaf_bookmarks
+      (id, page, surah, ayah, word, word_text, title, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      page = excluded.page,
+      surah = excluded.surah,
+      ayah = excluded.ayah,
+      word = excluded.word,
+      word_text = excluded.word_text,
+      title = excluded.title,
+      created_at = excluded.created_at
+    ''',
+      [
+        id,
+        page,
+        surah,
+        ayah,
+        word,
+        wordText,
+        title,
+        DateTime.now().toIso8601String(),
+      ],
+    );
+  }
+
+  Future<List<Map<String, Object?>>> getMushafBookmarks() async {
+    await ensureMushafStorage();
+    final rows = await customSelect('''
+      SELECT id, page, surah, ayah, word, word_text, title, created_at
+      FROM rafiq_mushaf_bookmarks
+      ORDER BY created_at DESC
+      ''').get();
+    return rows
+        .map(
+          (row) => <String, Object?>{
+            'id': row.read<String>('id'),
+            'page': row.read<int>('page'),
+            'surah': row.read<int>('surah'),
+            'ayah': row.read<int>('ayah'),
+            'word': row.read<int>('word'),
+            'wordText': row.read<String>('word_text'),
+            'title': row.read<String>('title'),
+            'createdAt': row.read<String>('created_at'),
+          },
+        )
+        .toList(growable: false);
+  }
+
+  Future<int> deleteMushafBookmark(String id) async {
+    await ensureMushafStorage();
+    return customUpdate(
+      'DELETE FROM rafiq_mushaf_bookmarks WHERE id = ?',
+      variables: [Variable.withString(id)],
+      updates: {},
+      updateKind: UpdateKind.delete,
+    );
+  }
 }

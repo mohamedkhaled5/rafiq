@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
-import 'package:rafiq/features/quran/presentation/surah_details_screen.dart';
 import 'package:rafiq/features/mushaf/presentation/mushaf_reader_screen.dart';
 
 class SurahsScreen extends ConsumerWidget {
@@ -15,19 +14,6 @@ class SurahsScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('القرآن الكريم'),
         centerTitle: true,
-        actions: [
-          IconButton(
-            tooltip: 'فتح المصحف',
-            icon: const Icon(Icons.menu_book),
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const MushafReaderScreen(),
-                ),
-              );
-            },
-          ),
-        ],
       ),
       body: state.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -65,14 +51,16 @@ class SurahsScreen extends ConsumerWidget {
                   '${surah.englishName} • ${surah.numberOfAyahs} آية • ${surah.revelationType == 'Meccan'
                       ? 'مكية'
                       : surah.revelationType == 'Medinan'
-                      ? 'مدنية'
-                      : surah.revelationType}',
+                          ? 'مدنية'
+                          : surah.revelationType}',
                 ),
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => SurahDetailsScreen(surah: surah),
+                      builder: (_) => MushafReaderScreen(
+                        initialSurahNumber: surah.number,
+                      ),
                     ),
                   );
                 },

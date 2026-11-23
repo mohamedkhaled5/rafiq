@@ -2,19 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qvp_flutter/qvp_flutter.dart';
-
 import 'package:rafiq/core/providers/core_providers.dart';
+
 import 'package:rafiq/features/mushaf/domain/page_navigation.dart';
-import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
 
 class MushafReaderScreen extends ConsumerStatefulWidget {
-  const MushafReaderScreen({super.key, this.initialPage = 1});
+  const MushafReaderScreen({
+    super.key,
+    this.initialPage = 1,
+    this.initialSurahNumber,
+  });
 
   final int initialPage;
+  final int? initialSurahNumber;
 
   @override
-  ConsumerState<MushafReaderScreen> createState() =>
-      _MushafReaderScreenState();
+  ConsumerState<MushafReaderScreen> createState() => _MushafReaderScreenState();
 }
 
 class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
@@ -28,10 +31,13 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   int _loadRequest = 0;
 
   bool _loading = true;
-  bool _loadingIndex = false;
   String? _error;
   String? _selectedText;
+  QvpWordInfo? _selectedWord;
   String? _selectedKey;
+  bool _bookmarkBusy = false;
+  Offset? _swipeStart;
+  int? _swipePointer;
 
   @override
   void initState() {
@@ -42,6 +48,9 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
 
   Future<void> _initialize() async {
     try {
+      final database = ref.read(databaseProvider);
+      await database.ensureMushafStorage();
+
       final engine = QvpEngine.open();
 
       if (!mounted) {
@@ -51,15 +60,26 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
 
       _engine = engine;
 
-      // The atlas maps API surah/ayah identifiers to the exact QVP page set.
-      final atlasData = await rootBundle.load(
-        'assets/mushaf/pages/atlas.qva',
-      );
+      // The atlas maps surah/ayah identifiers to the exact QVP page set.
+      final atlasData = await rootBundle.load('assets/mushaf/pages/atlas.qva');
       final atlasBytes = atlasData.buffer.asUint8List(
         atlasData.offsetInBytes,
         atlasData.lengthInBytes,
       );
       _atlas = engine.loadAtlas(atlasBytes);
+
+      // Open the first Mushaf page for the selected surah, when provided.
+      final surahNumber = widget.initialSurahNumber;
+      if (surahNumber != null) {
+        if (surahNumber < 1 || surahNumber > 114) {
+          throw ArgumentError.value(surahNumber, 'initialSurahNumber');
+        }
+        final surahPage = _atlas!.pageOfSurah(surahNumber);
+        if (surahPage == null) {
+          throw StateError('لم يتم العثور على صفحة بداية السورة $surahNumber');
+        }
+        _currentPage = MushafPageNavigation.validate(surahPage);
+      }
 
       await _loadPage(_currentPage);
     } catch (error, stack) {
@@ -86,6 +106,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _selectedWord = null;
       _selectedText = null;
       _selectedKey = null;
     });
@@ -138,6 +159,13 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
 
       newPage = null;
 
+      // Persist the reading position locally; failures must not block reading.
+      try {
+        await ref.read(databaseProvider).saveMushafReadingPosition(target);
+      } catch (storageError) {
+        debugPrint('Could not save Mushaf reading position: $storageError');
+      }
+
       if (oldPage != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           oldPage.dispose();
@@ -158,6 +186,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
 
   void _selectWord(QvpWordInfo word) {
     setState(() {
+      _selectedWord = word;
       _selectedText = word.text;
       _selectedKey =
           'السورة ${word.surah} • الآية ${word.ayah} • الكلمة ${word.word}';
@@ -169,8 +198,17 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     if (decoration.surah <= 0 || decoration.ayah <= 0) return;
 
     setState(() {
+      _selectedWord = null;
       _selectedText = null;
       _selectedKey = 'السورة ${decoration.surah} • الآية ${decoration.ayah}';
+    });
+  }
+
+  void _fitPage() {
+    if (_page == null) return;
+    _viewController.reset();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _page != null) _viewController.fit();
     });
   }
 
@@ -182,184 +220,110 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     _loadPage(page);
   }
 
-  Future<void> _openIndex() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'فهرس المصحف',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              ListTile(
-                leading: const Icon(Icons.menu_book),
-                title: const Text('السور'),
-                subtitle: const Text('قائمة السور من AlQuran Cloud'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _openSurahPicker();
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.looks_6_outlined),
-                title: const Text('الأجزاء'),
-                subtitle: const Text('بيانات الجزء من API وموقع الصفحة من QVP'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _openJuzPicker();
-                },
-              ),
-            ],
-          ),
+  Future<void> _saveCurrentBookmark() async {
+    if (_bookmarkBusy || _page == null) return;
+    setState(() => _bookmarkBusy = true);
+    try {
+      final word = _selectedWord;
+      await ref.read(databaseProvider).saveMushafBookmark(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        page: _currentPage,
+        surah: word?.surah ?? 0,
+        ayah: word?.ayah ?? 0,
+        word: word?.word ?? 0,
+        wordText: word?.text ?? 'الصفحة $_currentPage',
+        title: word == null ? 'الصفحة $_currentPage' : '',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(word == null
+              ? 'تم حفظ الصفحة $_currentPage'
+              : 'تم حفظ موضع الكلمة المحددة'),
         ),
-      ),
-    );
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر حفظ العلامة: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _bookmarkBusy = false);
+    }
   }
 
-  Future<void> _openSurahPicker() async {
-    if (_loadingIndex) return;
-    setState(() => _loadingIndex = true);
-
+  Future<void> _showBookmarks() async {
+    if (_bookmarkBusy) return;
+    setState(() => _bookmarkBusy = true);
     try {
-      // Surah metadata and names come from the existing AlQuran Cloud repository.
-      final surahs = await ref.read(quranRepositoryProvider).getSurahs();
+      final bookmarks = await ref.read(databaseProvider).getMushafBookmarks();
       if (!mounted) return;
-
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         builder: (sheetContext) => SafeArea(
           child: SizedBox(
-            height: MediaQuery.of(sheetContext).size.height * 0.78,
-            child: Column(
-              children: [
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text(
-                    'اختر السورة',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                ),
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: surahs.length,
+            height: MediaQuery.of(sheetContext).size.height * 0.7,
+            child: bookmarks.isEmpty
+                ? const Center(child: Text('لا توجد علامات مرجعية بعد'))
+                : ListView.separated(
+                    itemCount: bookmarks.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (context, index) {
-                      final surah = surahs[index];
-                      final page = _atlas?.pageOfSurah(surah.number);
-
+                      final item = bookmarks[index];
+                      final id = item['id']! as String;
+                      final page = item['page']! as int;
+                      final surah = item['surah']! as int;
+                      final ayah = item['ayah']! as int;
+                      final wordText = item['wordText']! as String;
+                      final title = item['title']! as String;
+                      final location = surah > 0 && ayah > 0
+                          ? 'السورة $surah • الآية $ayah • الصفحة $page'
+                          : 'الصفحة $page';
                       return ListTile(
-                        leading: CircleAvatar(child: Text('${surah.number}')),
+                        leading: const Icon(Icons.bookmark),
                         title: Text(
-                          surah.name,
+                          title.isNotEmpty ? title : wordText,
                           textDirection: TextDirection.rtl,
                         ),
-                        subtitle: Text(
-                          '${surah.numberOfAyahs} آية'
-                          '${page == null ? '' : ' • الصفحة $page'}',
-                          textDirection: TextDirection.rtl,
+                        subtitle: Text(location),
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          _goToPage(page);
+                        },
+                        trailing: IconButton(
+                          tooltip: 'حذف العلامة',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () async {
+                            await ref
+                                .read(databaseProvider)
+                                .deleteMushafBookmark(id);
+                            if (sheetContext.mounted) {
+                              Navigator.pop(sheetContext);
+                            }
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('تم حذف العلامة المرجعية'),
+                                ),
+                              );
+                            }
+                          },
                         ),
-                        trailing: Text(surah.revelationType),
-                        onTap: page == null
-                            ? null
-                            : () {
-                                Navigator.pop(sheetContext);
-                                _goToPage(page);
-                              },
                       );
                     },
                   ),
-                ),
-              ],
-            ),
           ),
         ),
       );
-    } catch (error, stack) {
-      debugPrint('Failed to load API surah index: $error\n$stack');
+    } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تحميل فهرس السور من الخدمة: $error')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('تعذر تحميل العلامات: $error')));
       }
     } finally {
-      if (mounted) setState(() => _loadingIndex = false);
-    }
-  }
-
-  Future<void> _openJuzPicker() async {
-    if (_loadingIndex) return;
-    setState(() => _loadingIndex = true);
-
-    try {
-      final repository = ref.read(quranRepositoryProvider);
-      final entries = <({int juz, QuranAyah? firstAyah, int? page})>[];
-
-      // Request only the selected juz data as the user opens the juz index.
-      for (var number = 1; number <= 30; number++) {
-        final ayahs = await repository.getJuz(number);
-        if (ayahs.isEmpty) continue;
-
-        final first = ayahs.first;
-        // QVP atlas determines the page in the bundled Mushaf edition.
-        final page = _atlas?.pageOf(first.surahNumber, first.numberInSurah);
-        entries.add((juz: number, firstAyah: first, page: page));
-      }
-
-      if (!mounted) return;
-
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        builder: (sheetContext) => SafeArea(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text(
-                  'اختر الجزء',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                ),
-              ),
-              for (final entry in entries)
-                ListTile(
-                  leading: CircleAvatar(child: Text('${entry.juz}')),
-                  title: Text('الجزء ${entry.juz}'),
-                  subtitle: Text(
-                    entry.firstAyah == null
-                        ? 'بيانات البداية غير متاحة'
-                        : 'السورة ${entry.firstAyah!.surahNumber}'
-                            ' • الآية ${entry.firstAyah!.numberInSurah}'
-                            '${entry.page == null ? '' : ' • الصفحة ${entry.page}'}',
-                  ),
-                  enabled: entry.page != null,
-                  onTap: entry.page == null
-                      ? null
-                      : () {
-                          Navigator.pop(sheetContext);
-                          _goToPage(entry.page!);
-                        },
-                ),
-            ],
-          ),
-        ),
-      );
-    } catch (error, stack) {
-      debugPrint('Failed to load API juz index: $error\n$stack');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تحميل فهرس الأجزاء من الخدمة: $error')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _loadingIndex = false);
+      if (mounted) setState(() => _bookmarkBusy = false);
     }
   }
 
@@ -381,19 +345,25 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         centerTitle: true,
         actions: [
           IconButton(
-            tooltip: 'فهرس المصحف',
-            onPressed: _atlas == null || _loadingIndex ? null : _openIndex,
-            icon: _loadingIndex
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.list_alt),
+            tooltip: 'فهرس السور',
+            onPressed: () => Navigator.of(context).pushNamed('/surahs'),
+            icon: const Icon(Icons.list_alt),
+          ),
+          IconButton(
+            tooltip: 'علاماتي المرجعية',
+            onPressed: _bookmarkBusy ? null : _showBookmarks,
+            icon: const Icon(Icons.bookmarks_outlined),
+          ),
+          IconButton(
+            tooltip: 'حفظ الصفحة أو موضع الكلمة',
+            onPressed: _page == null || _bookmarkBusy
+                ? null
+                : _saveCurrentBookmark,
+            icon: const Icon(Icons.bookmark_add_outlined),
           ),
           IconButton(
             tooltip: 'ملاءمة الصفحة',
-            onPressed: _page == null ? null : () => _viewController.fit(),
+            onPressed: _page == null ? null : _fitPage,
             icon: const Icon(Icons.fit_screen),
           ),
         ],
@@ -443,9 +413,45 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     return Stack(
       children: [
         Positioned.fill(
-          child: ColoredBox(
-            color: const Color(0xFFECE8DD),
-            child: QvpPageView(
+          child: Listener(
+            onPointerDown: (event) {
+              if (_swipePointer == null) {
+                _swipePointer = event.pointer;
+                _swipeStart = event.position;
+              } else {
+                _swipePointer = -1;
+                _swipeStart = null;
+              }
+            },
+            onPointerUp: (event) {
+              final start = _swipeStart;
+              if (_swipePointer == event.pointer && start != null) {
+                final dx = event.position.dx - start.dx;
+                final dy = (event.position.dy - start.dy).abs();
+                if (!_loading &&
+                    _viewController.scale <= 1.05 &&
+                    dx.abs() >= 65 &&
+                    dy < 90) {
+                  if (dx < 0) {
+                    final next = MushafPageNavigation.next(_currentPage);
+                    if (next != null) _goToPage(next);
+                  } else {
+                    final previous =
+                        MushafPageNavigation.previous(_currentPage);
+                    if (previous != null) _goToPage(previous);
+                  }
+                }
+              }
+              _swipePointer = null;
+              _swipeStart = null;
+            },
+            onPointerCancel: (_) {
+              _swipePointer = null;
+              _swipeStart = null;
+            },
+            child: ColoredBox(
+              color: const Color(0xFFECE8DD),
+              child: QvpPageView(
               key: ValueKey(_currentPage),
               page: _page!,
               controller: _viewController,
@@ -463,10 +469,12 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                   _selectDecoration(decoration),
               onEmptyTap: () {
                 setState(() {
+                  _selectedWord = null;
                   _selectedText = null;
                   _selectedKey = null;
                 });
               },
+            ),
             ),
           ),
         ),
@@ -517,8 +525,9 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               onPressed: _loading
                   ? null
                   : () {
-                      final previous =
-                          MushafPageNavigation.previous(_currentPage);
+                      final previous = MushafPageNavigation.previous(
+                        _currentPage,
+                      );
                       if (previous != null) _goToPage(previous);
                     },
               icon: const Icon(Icons.chevron_right),

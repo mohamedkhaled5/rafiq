@@ -1,17 +1,21 @@
-# rafiq
+# رفيق — تحديث تجربة المصحف
 
-A new Flutter project.
+- يبدأ التطبيق مباشرة على المصحف، الصفحة الأولى (سورة الفاتحة).
+- فهرس السور متاح من أيقونة القائمة داخل شاشة المصحف.
+- السحب الأفقي يقلب الصفحة عند وضع العرض الملائم.
+- عند التكبير، تبقى إيماءات التكبير والتحريك لمحرك QVP.
+- زر الحفظ نشط بعد تحميل الصفحة: يحفظ الصفحة أو الكلمة المحددة.
+- زر ملاءمة الصفحة ينفذ reset ثم fit بعد إطار العرض التالي.
 
-## Getting Started
+## التركيب
+من جذر المشروع:
 
-This project is a starting point for a Flutter application.
+```bash
+unzip -o rafiq_reader_experience_patch.zip -d /tmp/rafiq_reader_experience_patch
+cp -r /tmp/rafiq_reader_experience_patch/lib/* lib/
+dart format lib/app/rafiq_app.dart lib/features/mushaf/presentation/mushaf_reader_screen.dart
+flutter analyze
+flutter build apk --debug
+```
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+اختبر فتح الفاتحة، السحب يمينًا ويسارًا، الحفظ دون تحديد كلمة، حفظ كلمة محددة، ثم التكبير والضغط على «ملاءمة الصفحة».
