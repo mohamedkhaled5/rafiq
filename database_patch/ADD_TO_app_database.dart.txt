@@ -1,0 +1,14 @@
+// Add this method inside AppDatabase, before deleteMushafBookmark or any other method.
+
+  /// Updates only the display name; the saved Mushaf location remains unchanged.
+  Future<void> renameMushafBookmark({
+    required String id,
+    required String title,
+  }) async {
+    await ensureMushafStorage();
+    await customStatement(
+      'UPDATE rafiq_mushaf_bookmarks SET title = ? WHERE id = ?',
+      [title, id],
+    );
+  }
+

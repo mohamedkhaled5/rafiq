@@ -1,0 +1,41 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:rafiq/features/exams/presentation/exam_setup_screen.dart';
+
+class ExamsHomeScreen extends ConsumerWidget {
+  const ExamsHomeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('اختبارات القرآن')),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.shuffle, size: 32),
+              title: const Text('إنشاء اختبار عشوائي منتظم'),
+              subtitle: const Text('توزيع الأسئلة على كامل النطاق المختار'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => const ExamSetupScreen(manual: false),
+              )),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.edit_note, size: 32),
+              title: const Text('إنشاء اختبار يدوي'),
+              subtitle: const Text('حدد السورة وآية البداية والنهاية لكل سؤال'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => const ExamSetupScreen(manual: true),
+              )),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

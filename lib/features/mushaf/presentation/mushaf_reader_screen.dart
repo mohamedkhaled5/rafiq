@@ -225,28 +225,33 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     setState(() => _bookmarkBusy = true);
     try {
       final word = _selectedWord;
-      await ref.read(databaseProvider).saveMushafBookmark(
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
-        page: _currentPage,
-        surah: word?.surah ?? 0,
-        ayah: word?.ayah ?? 0,
-        word: word?.word ?? 0,
-        wordText: word?.text ?? 'الصفحة $_currentPage',
-        title: word == null ? 'الصفحة $_currentPage' : '',
-      );
+      await ref
+          .read(databaseProvider)
+          .saveMushafBookmark(
+            id: DateTime.now().microsecondsSinceEpoch.toString(),
+            page: _currentPage,
+            surah: word?.surah ?? 0,
+            ayah: word?.ayah ?? 0,
+            word: word?.word ?? 0,
+            wordText: word?.text ?? 'الصفحة $_currentPage',
+            title: word == null
+                ? 'الصفحة $_currentPage'
+                : 'السورة ${word.surah} - الآية ${word.ayah} - الكلمة ${word.word}',
+          );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(word == null
-              ? 'تم حفظ الصفحة $_currentPage'
-              : 'تم حفظ موضع الكلمة المحددة'),
+          content: Text(
+            word == null
+                ? 'تم حفظ الصفحة $_currentPage'
+                : 'تم حفظ موضع الكلمة المحددة',
+          ),
         ),
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تعذر حفظ العلامة: $error')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('تعذر حفظ العلامة: $error')));
     } finally {
       if (mounted) setState(() => _bookmarkBusy = false);
     }
@@ -256,63 +261,146 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     if (_bookmarkBusy) return;
     setState(() => _bookmarkBusy = true);
     try {
-      final bookmarks = await ref.read(databaseProvider).getMushafBookmarks();
+      var bookmarks = await ref.read(databaseProvider).getMushafBookmarks();
       if (!mounted) return;
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
-        builder: (sheetContext) => SafeArea(
-          child: SizedBox(
-            height: MediaQuery.of(sheetContext).size.height * 0.7,
-            child: bookmarks.isEmpty
-                ? const Center(child: Text('لا توجد علامات مرجعية بعد'))
-                : ListView.separated(
-                    itemCount: bookmarks.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final item = bookmarks[index];
-                      final id = item['id']! as String;
-                      final page = item['page']! as int;
-                      final surah = item['surah']! as int;
-                      final ayah = item['ayah']! as int;
-                      final wordText = item['wordText']! as String;
-                      final title = item['title']! as String;
-                      final location = surah > 0 && ayah > 0
-                          ? 'السورة $surah • الآية $ayah • الصفحة $page'
-                          : 'الصفحة $page';
-                      return ListTile(
-                        leading: const Icon(Icons.bookmark),
-                        title: Text(
-                          title.isNotEmpty ? title : wordText,
-                          textDirection: TextDirection.rtl,
-                        ),
-                        subtitle: Text(location),
-                        onTap: () {
-                          Navigator.pop(sheetContext);
-                          _goToPage(page);
-                        },
-                        trailing: IconButton(
-                          tooltip: 'حذف العلامة',
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () async {
-                            await ref
-                                .read(databaseProvider)
-                                .deleteMushafBookmark(id);
-                            if (sheetContext.mounted) {
-                              Navigator.pop(sheetContext);
-                            }
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('تم حذف العلامة المرجعية'),
-                                ),
-                              );
-                            }
+        builder: (sheetContext) => StatefulBuilder(
+          builder: (sheetContext, setSheetState) => SafeArea(
+            child: SizedBox(
+              height: MediaQuery.of(sheetContext).size.height * 0.7,
+              child: bookmarks.isEmpty
+                  ? const Center(child: Text('لا توجد علامات مرجعية بعد'))
+                  : ListView.separated(
+                      itemCount: bookmarks.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final item = bookmarks[index];
+                        final id = item['id']! as String;
+                        final page = item['page']! as int;
+                        final surah = item['surah']! as int;
+                        final ayah = item['ayah']! as int;
+                        final wordText = item['wordText']! as String;
+                        final title = item['title']! as String;
+                        final location = surah > 0 && ayah > 0
+                            ? 'السورة $surah • الآية $ayah • الصفحة $page'
+                            : 'الصفحة $page';
+                        final displayName = title.isNotEmpty ? title : wordText;
+
+                        return ListTile(
+                          leading: const Icon(Icons.bookmark),
+                          title: Text(
+                            displayName,
+                            textDirection: TextDirection.rtl,
+                          ),
+                          subtitle: Text(location),
+                          onTap: () {
+                            Navigator.pop(sheetContext);
+                            _goToPage(page);
                           },
-                        ),
-                      );
-                    },
-                  ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'تعديل اسم العلامة',
+                                icon: const Icon(Icons.edit_outlined),
+                                onPressed: () async {
+                                  final controller = TextEditingController(
+                                    text: displayName,
+                                  );
+                                  final newName = await showDialog<String>(
+                                    context: sheetContext,
+                                    builder: (dialogContext) => AlertDialog(
+                                      title: const Text('تعديل اسم العلامة'),
+                                      content: TextField(
+                                        controller: controller,
+                                        autofocus: true,
+                                        textDirection: TextDirection.rtl,
+                                        decoration: const InputDecoration(
+                                          labelText: 'اسم العلامة',
+                                          hintText: 'اكتب اسمًا واضحًا',
+                                        ),
+                                        onSubmitted: (value) =>
+                                            Navigator.pop(dialogContext, value),
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(dialogContext),
+                                          child: const Text('إلغاء'),
+                                        ),
+                                        FilledButton(
+                                          onPressed: () => Navigator.pop(
+                                            dialogContext,
+                                            controller.text,
+                                          ),
+                                          child: const Text('حفظ'),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+
+                                  final trimmedName = newName?.trim();
+                                  if (trimmedName == null ||
+                                      trimmedName.isEmpty) {
+                                    return;
+                                  }
+
+                                  try {
+                                    await ref
+                                        .read(databaseProvider)
+                                        .renameMushafBookmark(
+                                          id: id,
+                                          title: trimmedName,
+                                        );
+                                    bookmarks = await ref
+                                        .read(databaseProvider)
+                                        .getMushafBookmarks();
+                                    setSheetState(() {});
+                                  } catch (error) {
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'تعذر تعديل اسم العلامة: $error',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
+                              ),
+                              IconButton(
+                                tooltip: 'حذف العلامة',
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: () async {
+                                  await ref
+                                      .read(databaseProvider)
+                                      .deleteMushafBookmark(id);
+                                  bookmarks = await ref
+                                      .read(databaseProvider)
+                                      .getMushafBookmarks();
+                                  setSheetState(() {});
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'تم حذف العلامة المرجعية',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
           ),
         ),
       );
@@ -344,6 +432,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         title: const Text('المصحف الشريف'),
         centerTitle: true,
         actions: [
+          IconButton(
+            tooltip: 'اختبارات القرآن',
+            onPressed: () => Navigator.of(context).pushNamed('/exams'),
+            icon: const Icon(Icons.quiz_outlined),
+          ),
           IconButton(
             tooltip: 'فهرس السور',
             onPressed: () => Navigator.of(context).pushNamed('/surahs'),
@@ -436,8 +529,9 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                     final next = MushafPageNavigation.next(_currentPage);
                     if (next != null) _goToPage(next);
                   } else {
-                    final previous =
-                        MushafPageNavigation.previous(_currentPage);
+                    final previous = MushafPageNavigation.previous(
+                      _currentPage,
+                    );
                     if (previous != null) _goToPage(previous);
                   }
                 }
@@ -452,29 +546,29 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
             child: ColoredBox(
               color: const Color(0xFFECE8DD),
               child: QvpPageView(
-              key: ValueKey(_currentPage),
-              page: _page!,
-              controller: _viewController,
-              layout: const QvpViewLayout(
-                padTop: 12,
-                padBottom: 12,
-                padSide: 10,
-                lineSpacing: 1,
-                fillHeight: false,
+                key: ValueKey(_currentPage),
+                page: _page!,
+                controller: _viewController,
+                layout: const QvpViewLayout(
+                  padTop: 12,
+                  padBottom: 12,
+                  padSide: 10,
+                  lineSpacing: 1,
+                  fillHeight: false,
+                ),
+                paper: const Color(0xFFFFFDF7),
+                defaultInk: '#231F20',
+                onWordTap: (word, hit) => _selectWord(word),
+                onDecorationTap: (decoration, hit) =>
+                    _selectDecoration(decoration),
+                onEmptyTap: () {
+                  setState(() {
+                    _selectedWord = null;
+                    _selectedText = null;
+                    _selectedKey = null;
+                  });
+                },
               ),
-              paper: const Color(0xFFFFFDF7),
-              defaultInk: '#231F20',
-              onWordTap: (word, hit) => _selectWord(word),
-              onDecorationTap: (decoration, hit) =>
-                  _selectDecoration(decoration),
-              onEmptyTap: () {
-                setState(() {
-                  _selectedWord = null;
-                  _selectedText = null;
-                  _selectedKey = null;
-                });
-              },
-            ),
             ),
           ),
         ),

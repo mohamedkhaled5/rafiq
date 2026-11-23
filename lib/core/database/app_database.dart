@@ -127,6 +127,19 @@ class AppDatabase extends _$AppDatabase {
 
   @override
   int get schemaVersion => 1;
+  // Add this method inside AppDatabase, before deleteMushafBookmark or any other method.
+
+  /// Updates only the display name; the saved Mushaf location remains unchanged.
+  Future<void> renameMushafBookmark({
+    required String id,
+    required String title,
+  }) async {
+    await ensureMushafStorage();
+    await customStatement(
+      'UPDATE rafiq_mushaf_bookmarks SET title = ? WHERE id = ?',
+      [title, id],
+    );
+  }
 
   Future<void> upsertSurahs(List<SurahsCompanion> rows) async {
     await batch((b) => b.insertAllOnConflictUpdate(surahs, rows));
@@ -270,6 +283,7 @@ class AppDatabase extends _$AppDatabase {
 
   Future<int> deleteMushafBookmark(String id) async {
     await ensureMushafStorage();
+
     return customUpdate(
       'DELETE FROM rafiq_mushaf_bookmarks WHERE id = ?',
       variables: [Variable.withString(id)],
