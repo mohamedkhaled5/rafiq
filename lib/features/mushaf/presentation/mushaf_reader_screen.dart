@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qvp_flutter/qvp_flutter.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
+import 'package:rafiq/features/search/presentation/mushaf_search_screen.dart';
+import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
 
 import 'package:rafiq/features/mushaf/domain/page_navigation.dart';
 
@@ -27,6 +29,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
 
   final QvpViewController _viewController = QvpViewController();
 
+  final GlobalKey<QuranMiniPlayerState> _audioPlayerKey =
+      GlobalKey<QuranMiniPlayerState>();
+
+  int? _audioSurah;
+  int? _audioAyah;
   int _currentPage = 1;
   int _loadRequest = 0;
 
@@ -36,6 +43,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   QvpWordInfo? _selectedWord;
   String? _selectedKey;
   bool _bookmarkBusy = false;
+  String? _pendingSearchKey;
   Offset? _swipeStart;
   int? _swipePointer;
 
@@ -158,6 +166,38 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       });
 
       newPage = null;
+      if (_audioSurah != null &&
+          _audioAyah != null &&
+          _atlas?.pageOf(_audioSurah!, _audioAyah!) == target) {
+        _page!.highlight(
+          '$_audioSurah:$_audioAyah',
+          const QvpHighlightStyle(
+            mode: 'band',
+            band: 0xFFFFD76AFF,
+            ms: 160,
+            padX: 0.10,
+            padY: 0.04,
+          ),
+        );
+      }
+
+      final pendingKey = _pendingSearchKey;
+      if (pendingKey != null) {
+        _pendingSearchKey = null;
+        final parts = pendingKey.split(':').map(int.parse).toList();
+        final wordIndex = _page!.findWord(parts[0], parts[1], parts[2]);
+        if (wordIndex >= 0) {
+          _page!.highlight(
+            T.words([wordIndex]),
+            const QvpHighlightStyle(
+              mode: 'both',
+              ink: 0x17251DFF,
+              band: 0xFFFFD54FFF,
+              ms: 180,
+            ),
+          );
+        }
+      }
 
       // Persist the reading position locally; failures must not block reading.
       try {
@@ -191,6 +231,9 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       _selectedKey =
           'السورة ${word.surah} • الآية ${word.ayah} • الكلمة ${word.word}';
     });
+    _audioPlayerKey.currentState?.selectAyah(
+      _globalAyahFromKey(word.surah, word.ayah),
+    );
     debugPrint('Selected Quran word: ${word.wordKey} | ${word.text}');
   }
 
@@ -202,6 +245,9 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       _selectedText = null;
       _selectedKey = 'السورة ${decoration.surah} • الآية ${decoration.ayah}';
     });
+    _audioPlayerKey.currentState?.selectAyah(
+      _globalAyahFromKey(decoration.surah, decoration.ayah),
+    );
   }
 
   void _fitPage() {
@@ -218,6 +264,188 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
 
     _viewController.reset();
     _loadPage(page);
+  }
+
+  Future<void> _openSearch() async {
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(builder: (_) => const MushafSearchScreen()),
+    );
+    if (!mounted || result == null) return;
+    final page = result['page'] as int;
+    _pendingSearchKey = result['key'] as String;
+    if (page == _currentPage && _page != null) {
+      final parts = _pendingSearchKey!.split(':').map(int.parse).toList();
+      final index = _page!.findWord(parts[0], parts[1], parts[2]);
+      if (index >= 0)
+        _page!.highlight(
+          T.words([index]),
+          const QvpHighlightStyle(
+            mode: 'both',
+            ink: 0x17251DFF,
+            band: 0xFFFFD54FFF,
+            ms: 180,
+          ),
+        );
+      _pendingSearchKey = null;
+    } else {
+      _goToPage(page);
+    }
+  }
+
+  static const List<int> _surahAyahCounts = [
+    7,
+    286,
+    200,
+    176,
+    120,
+    165,
+    206,
+    75,
+    129,
+    109,
+    123,
+    111,
+    43,
+    52,
+    99,
+    128,
+    111,
+    110,
+    98,
+    135,
+    112,
+    78,
+    118,
+    64,
+    77,
+    227,
+    93,
+    88,
+    69,
+    60,
+    34,
+    30,
+    73,
+    54,
+    45,
+    83,
+    182,
+    88,
+    75,
+    85,
+    54,
+    53,
+    89,
+    59,
+    37,
+    35,
+    38,
+    29,
+    18,
+    45,
+    60,
+    49,
+    62,
+    55,
+    78,
+    96,
+    29,
+    22,
+    24,
+    13,
+    14,
+    11,
+    11,
+    18,
+    12,
+    12,
+    30,
+    52,
+    52,
+    44,
+    28,
+    28,
+    20,
+    56,
+    40,
+    31,
+    50,
+    40,
+    46,
+    42,
+    29,
+    19,
+    36,
+    25,
+    22,
+    17,
+    19,
+    26,
+    30,
+    20,
+    15,
+    21,
+    11,
+    8,
+    8,
+    19,
+    5,
+    8,
+    8,
+    11,
+    11,
+    8,
+    3,
+    9,
+    5,
+    4,
+    7,
+    3,
+    6,
+    3,
+    5,
+    4,
+    5,
+    6,
+  ];
+
+  int _globalAyahFromKey(int surah, int ayah) {
+    var total = 0;
+    for (var i = 0; i < surah - 1; i++) {
+      total += _surahAyahCounts[i];
+    }
+    return total + ayah;
+  }
+
+  (int, int) _surahAyahFromGlobal(int global) {
+    var remaining = global;
+    for (var i = 0; i < _surahAyahCounts.length; i++) {
+      if (remaining <= _surahAyahCounts[i]) return (i + 1, remaining);
+      remaining -= _surahAyahCounts[i];
+    }
+    return (114, 6);
+  }
+
+  void _onAudioAyahChanged(int global) {
+    final (surah, ayah) = _surahAyahFromGlobal(global);
+    _audioSurah = surah;
+    _audioAyah = ayah;
+    final target = _atlas?.pageOf(surah, ayah);
+    if (target != null && target != _currentPage) {
+      _goToPage(target);
+    } else if (_page != null) {
+      _page!.clearHighlights();
+      _page!.highlight(
+        '$surah:$ayah',
+        const QvpHighlightStyle(
+          mode: 'band',
+          band: 0xFFFFD76AFF,
+          ms: 160,
+          padX: 0.10,
+          padY: 0.04,
+        ),
+      );
+    }
   }
 
   Future<void> _saveCurrentBookmark() async {
@@ -433,6 +661,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         centerTitle: true,
         actions: [
           IconButton(
+            tooltip: 'البحث في المصحف',
+            onPressed: _openSearch,
+            icon: const Icon(Icons.search),
+          ),
+          IconButton(
             tooltip: 'اختبارات القرآن',
             onPressed: () => Navigator.of(context).pushNamed('/exams'),
             icon: const Icon(Icons.quiz_outlined),
@@ -464,6 +697,16 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       body: Column(
         children: [
           Expanded(child: _buildReader()),
+          QuranMiniPlayer(
+            key: _audioPlayerKey,
+            startGlobalAyah: _page == null || _page!.ayahKeys().isEmpty
+                ? 1
+                : _globalAyahFromKey(
+                    _page!.ayahKeys().first.$1,
+                    _page!.ayahKeys().first.$2,
+                  ),
+            onAyahChanged: _onAudioAyahChanged,
+          ),
           _buildSelectionInfo(),
           _buildPageControls(),
         ],
