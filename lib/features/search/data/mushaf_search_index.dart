@@ -18,6 +18,10 @@ class MushafSearchIndex {
   MushafSearchIndex._(this._hits);
   final List<MushafSearchHit> _hits;
   static Future<MushafSearchIndex>? _loading;
+
+  /// Every word of the Mushaf in reading order (used by the repeated-phrases screen).
+  List<MushafSearchHit> get allWords => _hits;
+
   static Future<MushafSearchIndex> load() => _loading ??= _load();
 
   static Future<MushafSearchIndex> _load() async {

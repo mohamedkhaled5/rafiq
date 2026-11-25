@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qvp_flutter/qvp_flutter.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
 import 'package:rafiq/features/search/presentation/mushaf_search_screen.dart';
+import 'package:rafiq/features/mutashabihat/presentation/mutashabihat_screen.dart';
 import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
 
 import 'package:rafiq/features/mushaf/domain/page_navigation.dart';
@@ -293,6 +294,20 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       MaterialPageRoute(builder: (_) => const MushafSearchScreen()),
     );
     if (!mounted || result == null) return;
+    _applySearchResult(result);
+  }
+
+  Future<void> _openMutashabihat() async {
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(builder: (_) => const MutashabihatScreen()),
+    );
+    if (!mounted || result == null) return;
+    _applySearchResult(result);
+  }
+
+  /// Opens the page of a result (from search or repeated phrases) and
+  /// highlights the matched words.
+  void _applySearchResult(Map<String, dynamic> result) {
     final page = result['page'] as int;
     _pendingSearchKey = result['key'] as String;
     _pendingSearchLen = (result['len'] as int?) ?? 1;
@@ -687,6 +702,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         title: const Text('المصحف الشريف'),
         centerTitle: true,
         actions: [
+          IconButton(
+            tooltip: 'المتشابهات (عبارات مكررة)',
+            onPressed: _openMutashabihat,
+            icon: const Icon(Icons.compare_arrows),
+          ),
           IconButton(
             tooltip: 'البحث في المصحف',
             onPressed: _openSearch,
