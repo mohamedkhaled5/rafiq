@@ -17,9 +17,10 @@ class ExamExportService {
   /// the last ayah of the question, from the same Quran data the exam used.
   Future<Map<int, List<QuranAyah>>> _loadFullAnswers(
     ExamRecord exam,
-    Future<List<QuranAyah>> Function(int surahNumber) loadSurah,
-  ) async {
-    final cache = <int, List<QuranAyah>>{};
+    Future<List<QuranAyah>> Function(int surahNumber) loadSurah, [
+    Map<int, List<QuranAyah>>? sharedCache,
+  ]) async {
+    final cache = sharedCache ?? <int, List<QuranAyah>>{};
     Future<List<QuranAyah>> surah(int n) async => cache[n] ??= await loadSurah(n);
     final result = <int, List<QuranAyah>>{};
     for (final q in exam.questions) {
@@ -44,20 +45,38 @@ class ExamExportService {
     required bool teacher,
     required String Function(int surahNumber) surahName,
     required Future<List<QuranAyah>> Function(int surahNumber) loadSurah,
+    List<ExamRecord> models = const [],
   }) async {
-    final fullAnswers = teacher ? await _loadFullAnswers(exam, loadSurah) : <int, List<QuranAyah>>{};
-    final content = ExamExportContent.from(
-      exam,
-      surahName: surahName,
-      teacher: teacher,
-      fullAnswers: fullAnswers,
-    );
+    final ExamExportContent content;
+    if (models.length > 1) {
+      // Several models in one file: each one gets its own title and page.
+      final cache = <int, List<QuranAyah>>{};
+      final answers = <Map<int, List<QuranAyah>>>[];
+      for (final m in models) {
+        answers.add(teacher ? await _loadFullAnswers(m, loadSurah, cache) : <int, List<QuranAyah>>{});
+      }
+      content = ExamExportContent.fromModels(
+        models,
+        surahName: surahName,
+        teacher: teacher,
+        fullAnswers: answers,
+      );
+    } else {
+      final fullAnswers = teacher ? await _loadFullAnswers(exam, loadSurah) : <int, List<QuranAyah>>{};
+      content = ExamExportContent.from(
+        exam,
+        surahName: surahName,
+        teacher: teacher,
+        fullAnswers: fullAnswers,
+      );
+    }
     final bytes = format == ExamExportFormat.pdf
         ? await ExamPdfExporter().build(content)
         : ExamDocxExporter().build(content);
     final ext = format == ExamExportFormat.pdf ? 'pdf' : 'docx';
     final safeTitle = exam.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
-    final name = '${safeTitle.isEmpty ? 'exam' : safeTitle}_${teacher ? 'teacher' : 'student'}.$ext';
+    final modelsPart = models.length > 1 ? '_${models.length}models' : '';
+    final name = '${safeTitle.isEmpty ? 'exam' : safeTitle}$modelsPart${teacher ? '_teacher' : '_student'}.$ext';
     final dir = await getTemporaryDirectory();
     final file = File('${dir.path}/$name');
     await file.writeAsBytes(bytes, flush: true);

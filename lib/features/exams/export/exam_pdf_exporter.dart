@@ -30,6 +30,8 @@ class ExamPdfExporter {
       case ExportStyle.ayah:
       case ExportStyle.option:
         return const TextStyle(fontSize: 20, color: Color(0xFF000000), height: 2.0);
+      case ExportStyle.modelTitle:
+        return const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF000000), height: 1.8);
       case ExportStyle.note:
         return const TextStyle(fontSize: 12, color: Color(0xFF555555), height: 1.7);
     }
@@ -66,16 +68,26 @@ class ExamPdfExporter {
     final items = <TextPainter>[
       _painter([ExportLine(content.title, ExportStyle.title)], align: TextAlign.center),
       _painter([ExportLine(content.subtitle, ExportStyle.subtitle)], align: TextAlign.center),
-      for (final b in content.blocks)
-        ..._splitIfTooTall(b),
     ];
+    // Items that must start a new page: the title of the 2nd, 3rd... model.
+    final newPageItems = <TextPainter>{};
+    var modelsSeen = 0;
+    for (final b in content.blocks) {
+      final isModelTitle = b.length == 1 && b.first.style == ExportStyle.modelTitle;
+      final parts = _splitIfTooTall(b);
+      if (isModelTitle) {
+        if (modelsSeen > 0) newPageItems.add(parts.first);
+        modelsSeen++;
+      }
+      items.addAll(parts);
+    }
 
     // Place whole items on pages; an item is never split.
     final pages = <List<(TextPainter, double)>>[[]];
     var y = _margin;
     for (final p in items) {
       final h = p.height;
-      if (y + h > _pageH - _margin && pages.last.isNotEmpty) {
+      if ((newPageItems.contains(p) || y + h > _pageH - _margin) && pages.last.isNotEmpty) {
         pages.add([]);
         y = _margin;
       }

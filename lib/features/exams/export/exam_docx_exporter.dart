@@ -15,13 +15,13 @@ class ExamDocxExporter {
       .replaceAll('>', '&gt;');
 
   /// size in points, bold flag, centered flag, grey flag
-  String _para(String text, {required int pt, bool bold = false, bool center = false, bool grey = false, int after = 60}) {
+  String _para(String text, {required int pt, bool bold = false, bool center = false, bool grey = false, int after = 60, bool pageBreak = false}) {
     final half = pt * 2;
     final rpr = '<w:rPr><w:rFonts w:ascii="$_font" w:hAnsi="$_font" w:cs="$_font"/>'
         '${bold ? '<w:b/><w:bCs/>' : ''}'
         '${grey ? '<w:color w:val="555555"/>' : ''}'
         '<w:sz w:val="$half"/><w:szCs w:val="$half"/><w:rtl/></w:rPr>';
-    return '<w:p><w:pPr><w:bidi/>${center ? '<w:jc w:val="center"/>' : ''}'
+    return '<w:p><w:pPr>${pageBreak ? '<w:pageBreakBefore/>' : ''}<w:bidi/>${center ? '<w:jc w:val="center"/>' : ''}'
         '<w:spacing w:after="$after"/></w:pPr>'
         '<w:r>$rpr<w:t xml:space="preserve">${_esc(text)}</w:t></w:r></w:p>';
   }
@@ -32,9 +32,14 @@ class ExamDocxExporter {
         '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>');
     b.write(_para(c.title, pt: 22, bold: true, center: true, after: 80));
     b.write(_para(c.subtitle, pt: 13, center: true, grey: true, after: 240));
+    var modelsSeen = 0;
     for (final block in c.blocks) {
       for (final l in block) {
         switch (l.style) {
+          case ExportStyle.modelTitle:
+            // Each model after the first starts on a new page.
+            b.write(_para(l.text, pt: 20, bold: true, center: true, after: 120, pageBreak: modelsSeen > 0));
+            modelsSeen++;
           case ExportStyle.label:
             b.write(_para(l.text, pt: 16, bold: true, after: 40));
           case ExportStyle.plain:

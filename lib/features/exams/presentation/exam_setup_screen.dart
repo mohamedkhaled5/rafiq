@@ -27,6 +27,7 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
   int _scopeType = 0; // 0 juz, 1 surah
   int _scopeNumber = 1;
   final _lines = TextEditingController(text: '10');
+  final _models = TextEditingController(text: '1');
   final Set<ExamQuestionType> _types = {ExamQuestionType.fromTo};
   List<String> _notes = const [];
   bool _cumulative = false;
@@ -54,6 +55,7 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
     _title.dispose();
     _count.dispose();
     _lines.dispose();
+    _models.dispose();
     super.dispose();
   }
 
@@ -83,6 +85,7 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
     setState(() => _busy = true);
     try {
       final questions = <ExamQuestion>[];
+      final extraModels = <List<ExamQuestion>>[];
       if (widget.manual) {
         if (_manualRanges.isEmpty) {
           throw StateError('أضف سؤالًا واحدًا على الأقل.');
@@ -126,20 +129,43 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
           types: _types,
         );
         questions.addAll(result.questions);
-        _notes = result.notes;
+        final notes = <String>[...result.notes];
+        // More models: the same settings, built again (each one is random).
+        // Repeated questions between models are allowed.
+        final modelCount = int.tryParse(_models.text.trim()) ?? 1;
+        if (modelCount < 1 || modelCount > 20) throw StateError('عدد النماذج من 1 إلى 20.');
+        for (var m = 1; m < modelCount; m++) {
+          final next = TypedExamBuilder().build(
+            range: range,
+            surahs: _surahs,
+            questionCount: count,
+            lineTable: lineTable,
+            targetLines: targetLines,
+            types: _types,
+          );
+          extraModels.add(next.questions);
+          for (final n in next.notes) {
+            if (!notes.contains(n)) notes.add(n);
+          }
+        }
+        _notes = notes;
       }
 
-      final exam = ExamRecord(
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
-        title: _title.text.trim().isEmpty ? 'اختبار تسميع القرآن' : _title.text.trim(),
-        mode: widget.manual ? ExamCreationMode.manual : ExamCreationMode.balancedRandom,
-        scopeLabel: widget.manual ? 'اختيار يدوي' : _scopeLabel(),
-        questions: questions,
-        createdAt: DateTime.now(),
-      );
+      final baseId = DateTime.now().microsecondsSinceEpoch;
+      final title = _title.text.trim().isEmpty ? 'اختبار تسميع القرآن' : _title.text.trim();
+      ExamRecord makeRecord(int index, List<ExamQuestion> qs) => ExamRecord(
+            id: index == 0 ? baseId.toString() : '${baseId}_$index',
+            title: title,
+            mode: widget.manual ? ExamCreationMode.manual : ExamCreationMode.balancedRandom,
+            scopeLabel: widget.manual ? 'اختيار يدوي' : _scopeLabel(),
+            questions: qs,
+            createdAt: DateTime.now(),
+          );
+      final exam = makeRecord(0, questions);
+      final models = [exam, for (var i = 0; i < extraModels.length; i++) makeRecord(i + 1, extraModels[i])];
       if (!mounted) return;
       await Navigator.push(context, MaterialPageRoute(
-        builder: (_) => ExamPreviewScreen(exam: exam, notes: _notes),
+        builder: (_) => ExamPreviewScreen(exam: exam, notes: _notes, models: models.length > 1 ? models : const []),
       ));
     } catch (e) {
       if (mounted) _message('تعذر إنشاء الاختبار: $e');
@@ -218,6 +244,14 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
               ],
             ],
             TextField(controller: _count, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'عدد الأسئلة')),
+            TextField(
+              controller: _models,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'عدد النماذج',
+                helperText: 'مثلا 5 ينشئ 5 نماذج بنفس الإعدادات، وتتصدّر في ملف واحد. التكرار بين النماذج مسموح.',
+              ),
+            ),
             TextField(
               controller: _lines,
               keyboardType: TextInputType.number,
