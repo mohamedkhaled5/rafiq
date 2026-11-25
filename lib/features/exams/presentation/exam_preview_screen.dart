@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
 import 'package:rafiq/features/exams/data/exam_history_store.dart';
 import 'package:rafiq/features/exams/domain/exam_models.dart';
+import 'package:rafiq/features/exams/export/exam_export_service.dart';
 
 class ExamPreviewScreen extends ConsumerStatefulWidget {
   const ExamPreviewScreen({
@@ -23,6 +24,7 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
   Map<int, List<PreviousQuestionMatch>> _previous = const {};
   late bool _saved = widget.alreadySaved;
   bool _saving = false;
+  bool _exporting = false;
 
   @override
   void initState() {
@@ -60,6 +62,70 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
       }
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  String _plainSurahName(int number) {
+    final list = ref.read(surahsProvider).value;
+    if (list != null) {
+      for (final s in list) {
+        if (s.number == number) return s.name;
+      }
+    }
+    return 'رقم $number';
+  }
+
+  Future<void> _export() async {
+    if (_exporting) return;
+    final choice = await showModalBottomSheet<(ExamExportFormat, bool)>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const ListTile(title: Text('تصدير الاختبار', style: TextStyle(fontWeight: FontWeight.bold))),
+          ListTile(
+            leading: const Icon(Icons.picture_as_pdf),
+            title: const Text('PDF - نسخة الطالب'),
+            subtitle: const Text('الأسئلة فقط'),
+            onTap: () => Navigator.pop(ctx, (ExamExportFormat.pdf, false)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.picture_as_pdf),
+            title: const Text('PDF - نسخة المعلم'),
+            subtitle: const Text('مع المرجع (السورة والآيات والأسطر) وإجابة اختر الصحيح'),
+            onTap: () => Navigator.pop(ctx, (ExamExportFormat.pdf, true)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.description),
+            title: const Text('Word - نسخة الطالب'),
+            subtitle: const Text('الأسئلة فقط، قابل للتعديل'),
+            onTap: () => Navigator.pop(ctx, (ExamExportFormat.docx, false)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.description),
+            title: const Text('Word - نسخة المعلم'),
+            subtitle: const Text('مع المرجع والإجابات'),
+            onTap: () => Navigator.pop(ctx, (ExamExportFormat.docx, true)),
+          ),
+        ]),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    setState(() => _exporting = true);
+    try {
+      await ExamExportService().export(
+        widget.exam,
+        format: choice.$1,
+        teacher: choice.$2,
+        surahName: _plainSurahName,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر التصدير: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
     }
   }
 
@@ -198,8 +264,14 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
             icon: Icon(_saved ? Icons.check : Icons.save_outlined),
             label: Text(_saved ? 'محفوظ في السجل' : 'حفظ في السجل'),
           ),
-          const SizedBox(height: 12),
-          const Text('تصدير PDF وWord سيضاف في الخطوة التالية.', textAlign: TextAlign.center),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _exporting ? null : _export,
+            icon: _exporting
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.ios_share),
+            label: Text(_exporting ? 'جارٍ التصدير...' : 'تصدير PDF / Word'),
+          ),
         ],
       ),
     );
