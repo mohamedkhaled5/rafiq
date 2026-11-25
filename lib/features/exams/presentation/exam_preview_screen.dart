@@ -117,6 +117,7 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
         format: choice.$1,
         teacher: choice.$2,
         surahName: _plainSurahName,
+        loadSurah: (n) => ref.read(quranRepositoryProvider).getSurah(n),
       );
     } catch (e) {
       if (mounted) {

@@ -1,4 +1,5 @@
 import 'package:rafiq/features/exams/domain/exam_models.dart';
+import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
 
 enum ExportStyle { title, subtitle, label, plain, ayah, option, note }
 
@@ -26,12 +27,18 @@ class ExamExportContent {
 
   static const _letters = ['أ', 'ب', 'ج'];
 
+  static String _arabicDigits(int n) {
+    const d = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+    return '$n'.split('').map((c) => d[int.parse(c)]).join();
+  }
+
   /// [teacher] adds the passage reference (surah, ayahs, lines) and the right
   /// answer of multiple choice questions. The student copy has neither.
   factory ExamExportContent.from(
     ExamRecord exam, {
     required String Function(int surahNumber) surahName,
     required bool teacher,
+    Map<int, List<QuranAyah>> fullAnswers = const {},
   }) {
     final blocks = <List<ExportLine>>[];
     for (final q in exam.questions) {
@@ -75,6 +82,20 @@ class ExamExportContent {
             'المرجع: سورة ${surahName(q.startSurah)} الآية ${q.startAyah} إلى سورة ${surahName(q.endSurah)} الآية ${q.endAyah}'
             '${q.lines > 0 ? ' (${q.lines} سطر)' : ''}';
         lines.add(ExportLine(ref, ExportStyle.note));
+        // Teacher copy: the complete answer, from the first to the last ayah of
+        // the question. Ayah text is copied unchanged from the Quran data.
+        final answer = fullAnswers[q.order];
+        if (answer != null && answer.isNotEmpty) {
+          lines.add(const ExportLine('الإجابة الكاملة:', ExportStyle.label));
+          var lastSurah = -1;
+          for (final a in answer) {
+            if (lastSurah != -1 && a.surahNumber != lastSurah) {
+              lines.add(ExportLine('سورة ${surahName(a.surahNumber)}', ExportStyle.note));
+            }
+            lastSurah = a.surahNumber;
+            lines.add(ExportLine('${a.text} ﴿${_arabicDigits(a.numberInSurah)}﴾', ExportStyle.ayah));
+          }
+        }
         if (q.type == ExamQuestionType.multipleChoice &&
             q.correctIndex >= 0 &&
             q.correctIndex < _letters.length) {
@@ -82,6 +103,9 @@ class ExamExportContent {
             'الإجابة الصحيحة: ${_letters[q.correctIndex]}',
             ExportStyle.note,
           ));
+          if (q.correctIndex < q.options.length) {
+            lines.add(ExportLine('﴿${q.options[q.correctIndex]}﴾', ExportStyle.ayah));
+          }
         }
       }
       blocks.add(lines);

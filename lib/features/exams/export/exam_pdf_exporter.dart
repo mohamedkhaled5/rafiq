@@ -53,11 +53,21 @@ class ExamPdfExporter {
     return p;
   }
 
+  /// A block that is taller than one page (a long teacher answer) is split
+  /// line by line so nothing is cut off. Normal blocks stay in one piece.
+  List<TextPainter> _splitIfTooTall(List<ExportLine> block) {
+    final whole = _painter(block);
+    if (whole.height <= _pageH - 2 * _margin) return [whole];
+    whole.dispose();
+    return [for (final l in block) _painter([l])];
+  }
+
   Future<Uint8List> build(ExamExportContent content) async {
     final items = <TextPainter>[
       _painter([ExportLine(content.title, ExportStyle.title)], align: TextAlign.center),
       _painter([ExportLine(content.subtitle, ExportStyle.subtitle)], align: TextAlign.center),
-      for (final b in content.blocks) _painter(b),
+      for (final b in content.blocks)
+        ..._splitIfTooTall(b),
     ];
 
     // Place whole items on pages; an item is never split.
