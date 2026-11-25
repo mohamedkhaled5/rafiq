@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:rafiq/features/exams/presentation/exam_history_screen.dart';
 import 'package:rafiq/features/exams/presentation/exam_setup_screen.dart';
 
 class ExamsHomeScreen extends ConsumerWidget {
@@ -31,6 +32,17 @@ class ExamsHomeScreen extends ConsumerWidget {
               trailing: const Icon(Icons.chevron_left),
               onTap: () => Navigator.push(context, MaterialPageRoute(
                 builder: (_) => const ExamSetupScreen(manual: true),
+              )),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.history, size: 32),
+              title: const Text('سجل الاختبارات'),
+              subtitle: const Text('الاختبارات المحفوظة سابقًا'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => const ExamHistoryScreen(),
               )),
             ),
           ),

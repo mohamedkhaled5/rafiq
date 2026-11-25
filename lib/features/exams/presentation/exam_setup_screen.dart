@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
-import 'package:rafiq/features/exams/domain/balanced_exam_generator.dart';
+import 'package:rafiq/features/exams/data/mushaf_line_table.dart';
+import 'package:rafiq/features/exams/domain/typed_exam_builder.dart';
 import 'package:rafiq/features/exams/domain/exam_models.dart';
 import 'package:rafiq/features/exams/presentation/exam_preview_screen.dart';
 import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
@@ -25,8 +26,11 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
   final _manualRanges = <_ManualRange>[];
   int _scopeType = 0; // 0 juz, 1 surah
   int _scopeNumber = 1;
-  int _targetPages = 1;
-  bool _excludePrevious = true;
+  final _lines = TextEditingController(text: '10');
+  final Set<ExamQuestionType> _types = {ExamQuestionType.fromTo};
+  List<String> _notes = const [];
+  bool _cumulative = false;
+  int _direction = 0; // 0: memorising Fatiha to Nas, 1: Nas to Fatiha
   bool _busy = false;
   List<Surah> _surahs = const [];
 
@@ -49,6 +53,7 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
   void dispose() {
     _title.dispose();
     _count.dispose();
+    _lines.dispose();
     super.dispose();
   }
 
@@ -58,6 +63,17 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
 
   Future<List<QuranAyah>> _loadScope() async {
     final repository = ref.read(quranRepositoryProvider);
+    if (_scopeType == 0 && _cumulative) {
+      // Direction 0 (Fatiha -> Nas): juz 1 up to the chosen juz.
+      // Direction 1 (Nas -> Fatiha): the chosen juz up to juz 30.
+      final from = _direction == 0 ? 1 : _scopeNumber;
+      final to = _direction == 0 ? _scopeNumber : 30;
+      final all = <QuranAyah>[];
+      for (var j = from; j <= to; j++) {
+        all.addAll(await repository.getJuz(j));
+      }
+      return all;
+    }
     if (_scopeType == 0) return repository.getJuz(_scopeNumber);
     return repository.getSurah(_scopeNumber);
   }
@@ -97,32 +113,47 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
       } else {
         final range = await _loadScope();
         final count = int.tryParse(_count.text.trim()) ?? 0;
-        final generated = BalancedExamGenerator().generate(
+        final targetLines = int.tryParse(_lines.text.trim()) ?? 0;
+        if (targetLines < 1) throw StateError('اكتب عدد أسطر صحيح (مثلا 10).');
+        // Real printed line positions come from the QVP page files, cached locally.
+        final lineTable = await MushafLineLoader(ref.read(databaseProvider)).loadForRange(range);
+        final result = TypedExamBuilder().build(
           range: range,
+          surahs: _surahs,
           questionCount: count,
-          targetPages: _targetPages,
-          excludePreviouslyAsked: false, // history integration added in next persistence step
+          lineTable: lineTable,
+          targetLines: targetLines,
+          types: _types,
         );
-        questions.addAll(generated);
+        questions.addAll(result.questions);
+        _notes = result.notes;
       }
 
       final exam = ExamRecord(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         title: _title.text.trim().isEmpty ? 'اختبار تسميع القرآن' : _title.text.trim(),
         mode: widget.manual ? ExamCreationMode.manual : ExamCreationMode.balancedRandom,
-        scopeLabel: widget.manual ? 'اختيار يدوي' : (_scopeType == 0 ? 'الجزء $_scopeNumber' : _surahName(_scopeNumber)),
+        scopeLabel: widget.manual ? 'اختيار يدوي' : _scopeLabel(),
         questions: questions,
         createdAt: DateTime.now(),
       );
       if (!mounted) return;
       await Navigator.push(context, MaterialPageRoute(
-        builder: (_) => ExamPreviewScreen(exam: exam),
+        builder: (_) => ExamPreviewScreen(exam: exam, notes: _notes),
       ));
     } catch (e) {
       if (mounted) _message('تعذر إنشاء الاختبار: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  String _scopeLabel() {
+    if (_scopeType != 0) return _surahName(_scopeNumber);
+    if (!_cumulative) return 'الجزء $_scopeNumber';
+    return _direction == 0
+        ? 'تراكمي: من الجزء 1 إلى الجزء $_scopeNumber'
+        : 'تراكمي: من الجزء $_scopeNumber إلى الجزء 30';
   }
 
   String _surahName(int number) {
@@ -148,7 +179,11 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
                 ButtonSegment(value: 1, label: Text('سورة')),
               ],
               selected: {_scopeType},
-              onSelectionChanged: (v) => setState(() { _scopeType = v.first; _scopeNumber = 1; }),
+              onSelectionChanged: (v) => setState(() {
+                _scopeType = v.first;
+                _scopeNumber = 1;
+                if (_scopeType != 0) _cumulative = false;
+              }),
             ),
             DropdownButtonFormField<int>(
               value: _scopeNumber,
@@ -158,24 +193,54 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
                   : surahItems,
               onChanged: (v) => setState(() => _scopeNumber = v ?? 1),
             ),
-            TextField(controller: _count, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'عدد الأسئلة')),
-            DropdownButtonFormField<int>(
-              value: _targetPages,
-              decoration: const InputDecoration(labelText: 'مقدار السؤال'),
-              items: const [
-                DropdownMenuItem(value: 1, child: Text('صفحة تقريبًا')),
-                DropdownMenuItem(value: 2, child: Text('صفحتان تقريبًا')),
-                DropdownMenuItem(value: 3, child: Text('ثلاث صفحات تقريبًا')),
+            if (_scopeType == 0) ...[
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _cumulative,
+                onChanged: (v) => setState(() => _cumulative = v),
+                title: const Text('اختبار تراكمي'),
+                subtitle: const Text('يشمل الأجزاء المحفوظة قبل الجزء المختار'),
+              ),
+              if (_cumulative) ...[
+                const Text('اتجاه الحفظ', style: TextStyle(fontWeight: FontWeight.bold)),
+                SegmentedButton<int>(
+                  segments: const [
+                    ButtonSegment(value: 0, label: Text('من الفاتحة إلى الناس')),
+                    ButtonSegment(value: 1, label: Text('من الناس إلى الفاتحة')),
+                  ],
+                  selected: {_direction},
+                  onSelectionChanged: (v) => setState(() => _direction = v.first),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text(_scopeLabel(), style: Theme.of(context).textTheme.bodySmall),
+                ),
               ],
-              onChanged: (v) => setState(() => _targetPages = v ?? 1),
+            ],
+            TextField(controller: _count, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'عدد الأسئلة')),
+            TextField(
+              controller: _lines,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'عدد الأسطر',
+                helperText: 'تقريبي: الآية التي يقع فيها آخر سطر تكتمل. لا تُعد أسطر اسم السورة والبسملة.',
+              ),
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _excludePrevious,
-              onChanged: (v) => setState(() => _excludePrevious = v),
-              title: const Text('استبعاد الأسئلة السابقة'),
-              subtitle: const Text('سيتم تفعيل سجل الاستبعاد في مرحلة الحفظ المحلية'),
-            ),
+            const SizedBox(height: 8),
+            const Text('أنواع الأسئلة', style: TextStyle(fontWeight: FontWeight.bold)),
+            for (final t in ExamQuestionType.values)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _types.contains(t),
+                title: Text(t.label),
+                onChanged: (v) => setState(() {
+                  if (v == true) {
+                    _types.add(t);
+                  } else if (_types.length > 1) {
+                    _types.remove(t);
+                  }
+                }),
+              ),
           ] else ...[
             const Text('أضف نطاق كل سؤال يدويًا', style: TextStyle(fontWeight: FontWeight.bold)),
             for (var i = 0; i < _manualRanges.length; i++)
