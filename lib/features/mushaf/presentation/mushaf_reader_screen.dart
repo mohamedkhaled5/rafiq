@@ -32,6 +32,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   final GlobalKey<QuranMiniPlayerState> _audioPlayerKey =
       GlobalKey<QuranMiniPlayerState>();
 
+  int? _pendingAudioPage;
   int? _audioSurah;
   int? _audioAyah;
   int _currentPage = 1;
@@ -44,6 +45,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   String? _selectedKey;
   bool _bookmarkBusy = false;
   String? _pendingSearchKey;
+  int _pendingSearchLen = 1;
   Offset? _swipeStart;
   int? _swipePointer;
 
@@ -185,10 +187,10 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       if (pendingKey != null) {
         _pendingSearchKey = null;
         final parts = pendingKey.split(':').map(int.parse).toList();
-        final wordIndex = _page!.findWord(parts[0], parts[1], parts[2]);
-        if (wordIndex >= 0) {
+        final wordIdx = _searchWordIndexes(parts, _pendingSearchLen);
+        if (wordIdx.isNotEmpty) {
           _page!.highlight(
-            T.words([wordIndex]),
+            T.words(wordIdx),
             const QvpHighlightStyle(
               mode: 'both',
               ink: 0x17251DFF,
@@ -211,6 +213,13 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
           oldPage.dispose();
         });
       }
+
+      // The audio moved to another page while this page was loading.
+      final pendingAudioPage = _pendingAudioPage;
+      _pendingAudioPage = null;
+      if (pendingAudioPage != null && pendingAudioPage != _currentPage && mounted) {
+        _goToPage(pendingAudioPage);
+      }
     } catch (error, stack) {
       debugPrint('Failed to load mushaf page $target: $error\n$stack');
       newPage?.dispose();
@@ -231,7 +240,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       _selectedKey =
           'السورة ${word.surah} • الآية ${word.ayah} • الكلمة ${word.word}';
     });
-    _audioPlayerKey.currentState?.selectAyah(
+    _audioPlayerKey.currentState?.selectAyahIfIdle(
       _globalAyahFromKey(word.surah, word.ayah),
     );
     debugPrint('Selected Quran word: ${word.wordKey} | ${word.text}');
@@ -245,7 +254,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       _selectedText = null;
       _selectedKey = 'السورة ${decoration.surah} • الآية ${decoration.ayah}';
     });
-    _audioPlayerKey.currentState?.selectAyah(
+    _audioPlayerKey.currentState?.selectAyahIfIdle(
       _globalAyahFromKey(decoration.surah, decoration.ayah),
     );
   }
@@ -266,6 +275,19 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     _loadPage(page);
   }
 
+  /// Word indexes on the current page for a search match of [len] words
+  /// starting at [parts] (surah, ayah, word). Words not on this page are skipped.
+  List<int> _searchWordIndexes(List<int> parts, int len) {
+    final page = _page;
+    if (page == null) return const [];
+    final result = <int>[];
+    for (var i = 0; i < len; i++) {
+      final index = page.findWord(parts[0], parts[1], parts[2] + i);
+      if (index >= 0) result.add(index);
+    }
+    return result;
+  }
+
   Future<void> _openSearch() async {
     final result = await Navigator.of(context).push<Map<String, dynamic>>(
       MaterialPageRoute(builder: (_) => const MushafSearchScreen()),
@@ -273,12 +295,13 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     if (!mounted || result == null) return;
     final page = result['page'] as int;
     _pendingSearchKey = result['key'] as String;
+    _pendingSearchLen = (result['len'] as int?) ?? 1;
     if (page == _currentPage && _page != null) {
       final parts = _pendingSearchKey!.split(':').map(int.parse).toList();
-      final index = _page!.findWord(parts[0], parts[1], parts[2]);
-      if (index >= 0)
+      final idx = _searchWordIndexes(parts, _pendingSearchLen);
+      if (idx.isNotEmpty)
         _page!.highlight(
-          T.words([index]),
+          T.words(idx),
           const QvpHighlightStyle(
             mode: 'both',
             ink: 0x17251DFF,
@@ -432,7 +455,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     _audioAyah = ayah;
     final target = _atlas?.pageOf(surah, ayah);
     if (target != null && target != _currentPage) {
-      _goToPage(target);
+      if (_loading) {
+        _pendingAudioPage = target;
+      } else {
+        _goToPage(target);
+      }
     } else if (_page != null) {
       _page!.clearHighlights();
       _page!.highlight(

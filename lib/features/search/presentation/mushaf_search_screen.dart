@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:rafiq/core/providers/core_providers.dart';
 import 'package:rafiq/features/search/data/mushaf_search_index.dart';
 
-class MushafSearchScreen extends StatefulWidget {
+class MushafSearchScreen extends ConsumerStatefulWidget {
   const MushafSearchScreen({super.key});
   @override
-  State<MushafSearchScreen> createState() => _MushafSearchScreenState();
+  ConsumerState<MushafSearchScreen> createState() => _MushafSearchScreenState();
 }
 
-class _MushafSearchScreenState extends State<MushafSearchScreen> {
+class _MushafSearchScreenState extends ConsumerState<MushafSearchScreen> {
   final _controller = TextEditingController();
   Future<MushafSearchIndex>? _index;
   List<MushafSearchHit> _results = const [];
@@ -31,9 +33,19 @@ class _MushafSearchScreenState extends State<MushafSearchScreen> {
     finally { if (mounted) setState(() => _busy = false); }
   }
 
+  String _surahLabel(int number) {
+    final list = ref.watch(surahsProvider).value;
+    if (list != null) {
+      for (final s in list) {
+        if (s.number == number) return '${s.name} ($number)';
+      }
+    }
+    return '$number';
+  }
+
   List<InlineSpan> _highlightAyah(MushafSearchHit hit) {
     final words = hit.text.split(' ');
-    return [for (var i = 0; i < words.length; i++) ...[if (i > 0) const TextSpan(text: ' '), TextSpan(text: words[i], style: i == hit.wordNumber - 1 ? const TextStyle(backgroundColor: Color(0xFFFFE082), fontWeight: FontWeight.bold) : null)]];
+    return [for (var i = 0; i < words.length; i++) ...[if (i > 0) const TextSpan(text: ' '), TextSpan(text: words[i], style: (i >= hit.wordNumber - 1 && i < hit.wordNumber - 1 + hit.matchLength) ? const TextStyle(backgroundColor: Color(0xFFFFE082), color: Colors.black87, fontWeight: FontWeight.bold) : null)]];
   }
 
   @override
@@ -50,10 +62,10 @@ class _MushafSearchScreenState extends State<MushafSearchScreen> {
       Expanded(child: ListView.separated(itemCount: _results.length, separatorBuilder: (_, __) => const Divider(height: 1), itemBuilder: (context, i) {
         final hit = _results[i];
         return ListTile(
-          title: RichText(textDirection: TextDirection.rtl, textAlign: TextAlign.justify, text: TextSpan(style: const TextStyle(color: Colors.black87, fontSize: 20, height: 1.8), children: _highlightAyah(hit))),
-          subtitle: Text('سورة ${hit.surah} • الآية ${hit.ayah} • صفحة ${hit.page}${hit.isLooseMatch ? ' • تطابق مرن' : ''}', textDirection: TextDirection.rtl),
+          title: RichText(textDirection: TextDirection.rtl, textAlign: TextAlign.justify, text: TextSpan(style: TextStyle(color: Theme.of(context).colorScheme.onSurface, fontSize: 20, height: 1.8), children: _highlightAyah(hit))),
+          subtitle: Text('سورة ${_surahLabel(hit.surah)} • الآية ${hit.ayah} • صفحة ${hit.page}${hit.isLooseMatch ? ' • تطابق مرن' : ''}', textDirection: TextDirection.rtl),
           trailing: const Icon(Icons.chevron_left),
-          onTap: () => Navigator.pop(context, {'page': hit.page, 'key': hit.key, 'query': _controller.text.trim()}),
+          onTap: () => Navigator.pop(context, {'page': hit.page, 'key': hit.key, 'query': _controller.text.trim(), 'len': hit.matchLength}),
         );
       })),
     ]),

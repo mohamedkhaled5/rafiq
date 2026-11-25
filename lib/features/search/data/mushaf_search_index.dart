@@ -3,8 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:qvp_flutter/qvp_flutter.dart';
 
 class MushafSearchHit {
-  const MushafSearchHit({required this.page, required this.surah, required this.ayah, required this.word, required this.wordNumber, required this.text, this.isLooseMatch = false, this.normalizedWord = '', this.looseWord = ''});
+  const MushafSearchHit({required this.page, required this.surah, required this.ayah, required this.word, required this.wordNumber, required this.text, this.isLooseMatch = false, this.normalizedWord = '', this.looseWord = '', this.matchLength = 1});
   final int page, surah, ayah, wordNumber;
+
+  /// How many consecutive words matched (more than 1 for a multi-word search).
+  final int matchLength;
   final bool isLooseMatch;
   final String normalizedWord, looseWord;
   final String word, text;
@@ -47,9 +50,54 @@ class MushafSearchIndex {
     }
   }
 
+  List<MushafSearchHit> _searchPhrase(List<String> tokens, {required bool loose, required int limit}) {
+    final results = <MushafSearchHit>[];
+    var start = 0;
+    while (start < _hits.length) {
+      // _hits are in Mushaf order, so the words of one ayah are next to each other.
+      var end = start + 1;
+      final first = _hits[start];
+      while (end < _hits.length && _hits[end].surah == first.surah && _hits[end].ayah == first.ayah) {
+        end++;
+      }
+      for (var i = start; i + tokens.length <= end; i++) {
+        var ok = true;
+        for (var t = 0; t < tokens.length; t++) {
+          final w = loose ? _hits[i + t].looseWord : _hits[i + t].normalizedWord;
+          if (!w.contains(tokens[t])) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) {
+          final h = _hits[i];
+          results.add(MushafSearchHit(page: h.page, surah: h.surah, ayah: h.ayah, word: h.word, wordNumber: h.wordNumber, text: h.text, isLooseMatch: loose, normalizedWord: h.normalizedWord, looseWord: h.looseWord, matchLength: tokens.length));
+          break;
+        }
+      }
+      if (results.length >= limit) break;
+      start = end;
+    }
+    return results;
+  }
+
   List<MushafSearchHit> search(String query, {int limit = 10000}) {
     final engine = QvpEngine.open();
     try {
+      // Several words: find them one after the other inside the same ayah.
+      final words = query.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+      if (words.length > 1) {
+        final strictTokens = words.map(engine.normalize).toList();
+        if (strictTokens.every((t) => t.isNotEmpty)) {
+          final strict = _searchPhrase(strictTokens, loose: false, limit: limit);
+          if (strict.isNotEmpty) return strict;
+        }
+        final looseTokens = words.map(engine.looseKey).toList();
+        if (looseTokens.every((t) => t.isNotEmpty)) {
+          return _searchPhrase(looseTokens, loose: true, limit: limit);
+        }
+        return const [];
+      }
       final normalizedQuery = engine.normalize(query);
       if (normalizedQuery.isEmpty) return const [];
       final strict = <String, MushafSearchHit>{};

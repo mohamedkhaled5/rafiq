@@ -22,6 +22,7 @@ class QuranMiniPlayerState extends State<QuranMiniPlayer> {
   };
   final _player = AudioPlayer();
   StreamSubscription<PlayerState>? _stateSub;
+  ProcessingState? _lastProcessing;
   int _current = 1;
   int _rangeStart = 1, _rangeEnd = 1, _repeatTotal = 1, _repeatDone = 0;
   String _reciter = 'ar.alafasy';
@@ -35,7 +36,13 @@ class QuranMiniPlayerState extends State<QuranMiniPlayer> {
     _current = widget.startGlobalAyah.clamp(1, 6236).toInt();
     _rangeStart = _rangeEnd = _current;
     _stateSub = _player.playerStateStream.listen((state) {
-      if (state.processingState == ProcessingState.completed) _advance();
+      // React only to the moment playback completes, not to every later event
+      // (pause() after completion emits "completed" again).
+      if (state.processingState == ProcessingState.completed &&
+          _lastProcessing != ProcessingState.completed) {
+        _advance();
+      }
+      _lastProcessing = state.processingState;
       if (mounted) setState(() {});
     });
   }
@@ -61,6 +68,12 @@ class QuranMiniPlayerState extends State<QuranMiniPlayer> {
     widget.onAyahChanged(global);
   }
 
+  /// Used for taps in the Mushaf: never interrupts audio that is playing.
+  void selectAyahIfIdle(int global) {
+    if (_player.playing || _loading) return;
+    selectAyah(global);
+  }
+
   Future<void> _chooseAyah() async {
     final result = await showDialog<int>(
       context: context,
@@ -78,17 +91,43 @@ class QuranMiniPlayerState extends State<QuranMiniPlayer> {
     if (global < 1 || global > 6236) return;
     setState(() { _loading = true; _error = null; _current = global; _hasStarted = true; });
     try {
-      await _player.setUrl(QuranAudioUrlBuilder.ayah(globalAyahNumber: global, edition: _reciter));
+      await _setAyahUrl(global);
       await _player.setSpeed(_speed);
       unawaited(_player.play());
       widget.onAyahChanged(global);
     } catch (e) { if (mounted) setState(() => _error = 'تعذر تشغيل التلاوة. تحقق من الاتصال أو اختر قارئًا آخر.'); }
     finally { if (mounted) setState(() => _loading = false); }
   }
+  // Not every reciter has every bitrate on the server (checked: Abdul Basit
+  // only has 64 and lower, Minshawi and Ayyoub only 128). Try the best known
+  // first, then the others, and remember the one that worked.
+  static const _bitrateOrder = [128, 64, 48, 40, 32, 192];
+  final Map<String, int> _workingBitrate = {'ar.abdulsamad': 64};
+
+  Future<void> _setAyahUrl(int global) async {
+    final first = _workingBitrate[_reciter] ?? 128;
+    final order = [first, ..._bitrateOrder.where((b) => b != first)];
+    Object? lastError;
+    for (final bitrate in order) {
+      try {
+        await _player.setUrl(QuranAudioUrlBuilder.ayah(globalAyahNumber: global, edition: _reciter, bitrate: bitrate));
+        _workingBitrate[_reciter] = bitrate;
+        return;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw lastError ?? StateError('audio');
+  }
+
   void _advance() {
     if (_rangeEnabled && _current >= _rangeEnd) {
       if (_repeatDone + 1 < _repeatTotal) { _repeatDone++; _playAyah(_rangeStart); }
-      else { _repeatDone = 0; _player.pause(); }
+      else {
+        _repeatDone = 0;
+        _player.pause();
+        if (mounted) setState(() => _rangeEnabled = false);
+      }
       return;
     }
     if (_current < 6236) _playAyah(_current + 1);
