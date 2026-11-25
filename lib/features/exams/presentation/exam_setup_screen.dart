@@ -31,6 +31,7 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
   final Set<ExamQuestionType> _types = {ExamQuestionType.fromTo};
   List<String> _notes = const [];
   bool _cumulative = false;
+  bool _allowRepeats = true; // models in one batch may share questions
   int _direction = 0; // 0: memorising Fatiha to Nas, 1: Nas to Fatiha
   bool _busy = false;
   List<Surah> _surahs = const [];
@@ -86,6 +87,7 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
     try {
       final questions = <ExamQuestion>[];
       final extraModels = <List<ExamQuestion>>[];
+      String? repeatWarning;
       if (widget.manual) {
         if (_manualRanges.isEmpty) {
           throw StateError('أضف سؤالًا واحدًا على الأقل.');
@@ -130,6 +132,10 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
         );
         questions.addAll(result.questions);
         final notes = <String>[...result.notes];
+        // Switch off: later models avoid the first ayah of every question
+        // already used in this batch.
+        final usedStarts = <int>{for (final q in result.questions) q.startGlobalAyah};
+        var unavoidable = 0;
         // More models: the same settings, built again (each one is random).
         // Repeated questions between models are allowed.
         final modelCount = int.tryParse(_models.text.trim()) ?? 1;
@@ -142,11 +148,18 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
             lineTable: lineTable,
             targetLines: targetLines,
             types: _types,
+            avoidStarts: _allowRepeats ? null : usedStarts,
           );
           extraModels.add(next.questions);
+          unavoidable += next.repeatedCount;
+          usedStarts.addAll(next.questions.map((q) => q.startGlobalAyah));
           for (final n in next.notes) {
             if (!notes.contains(n)) notes.add(n);
           }
+        }
+        if (!_allowRepeats && unavoidable > 0) {
+          repeatWarning = 'النطاق صغير: لم أتمكن من منع التكرار بالكامل بين النماذج. تكرر $unavoidable سؤال (نفس آية البداية). وسّع النطاق أو قلّل عدد الأسئلة أو عدد النماذج.';
+          notes.insert(0, repeatWarning);
         }
         _notes = notes;
       }
@@ -164,6 +177,17 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
       final exam = makeRecord(0, questions);
       final models = [exam, for (var i = 0; i < extraModels.length; i++) makeRecord(i + 1, extraModels[i])];
       if (!mounted) return;
+      if (repeatWarning != null) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('تنبيه: تكرار بين النماذج'),
+            content: Text(repeatWarning!),
+            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسنًا'))],
+          ),
+        );
+        if (!mounted) return;
+      }
       await Navigator.push(context, MaterialPageRoute(
         builder: (_) => ExamPreviewScreen(exam: exam, notes: _notes, models: models.length > 1 ? models : const []),
       ));
@@ -244,6 +268,13 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
               ],
             ],
             TextField(controller: _count, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'عدد الأسئلة')),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _allowRepeats,
+              onChanged: (v) => setState(() => _allowRepeats = v),
+              title: const Text('السماح بتكرار الأسئلة بين النماذج'),
+              subtitle: const Text('مفعّل: ممكن يتكرر سؤال في أكثر من نموذج. مغلق: كل سؤال يظهر في نموذج واحد فقط (يُقارن بآية بداية السؤال). يعمل لما يكون عدد النماذج أكثر من 1.'),
+            ),
             TextField(
               controller: _models,
               keyboardType: TextInputType.number,

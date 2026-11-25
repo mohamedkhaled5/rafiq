@@ -6,8 +6,12 @@ import 'package:rafiq/features/exams/domain/exam_models.dart';
 import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
 
 class TypedExamResult {
-  const TypedExamResult(this.questions, this.notes);
+  const TypedExamResult(this.questions, this.notes, {this.repeatedCount = 0});
   final List<ExamQuestion> questions;
+
+  /// Questions that could not avoid starting at an ayah listed in
+  /// `avoidStarts` (the range was too small). 0 when no avoiding was asked.
+  final int repeatedCount;
 
   /// Short messages for the user, e.g. when a type was not possible in a slot
   /// and another selected type was used instead.
@@ -30,6 +34,7 @@ class TypedExamBuilder {
     int targetLines = 0,
     required Set<ExamQuestionType> types,
     Random? random,
+    Set<int>? avoidStarts,
   }) {
     if (range.isEmpty) throw ArgumentError('نطاق القرآن فارغ.');
     if (questionCount < 1) throw ArgumentError('عدد الأسئلة يجب أن يكون أكبر من صفر.');
@@ -53,6 +58,7 @@ class TypedExamBuilder {
 
     final notes = <String>[];
     final chosen = <ExamQuestion>[];
+    var repeated = 0;
     for (var slot = 0; slot < questionCount; slot++) {
       final from = (slot * ayahs.length) ~/ questionCount;
       final to = ((slot + 1) * ayahs.length) ~/ questionCount;
@@ -66,7 +72,7 @@ class TypedExamBuilder {
       ExamQuestion? made;
       for (final type in order) {
         _slotNote = null;
-        made = _make(type, section, ayahs, surahByNumber, targetPages, lineTable, targetLines, rng);
+        made = _makeAvoiding(avoidStarts, () => _make(type, section, ayahs, surahByNumber, targetPages, lineTable, targetLines, rng));
         if (made != null) {
           if (_slotNote != null) notes.add('السؤال ${slot + 1}: $_slotNote');
           if (type != slotTypes[slot]) {
@@ -81,13 +87,28 @@ class TypedExamBuilder {
       if (made == null) {
         throw StateError('تعذر إنشاء سؤال في هذا النطاق. قلّل عدد الأسئلة أو وسّع النطاق.');
       }
+      if (avoidStarts != null && avoidStarts.contains(made.startGlobalAyah)) repeated++;
       chosen.add(made);
     }
 
     chosen.sort((a, b) => a.startGlobalAyah.compareTo(b.startGlobalAyah));
     return TypedExamResult([
       for (var i = 0; i < chosen.length; i++) chosen[i].withOrder(i + 1),
-    ], notes);
+    ], notes, repeatedCount: repeated);
+  }
+
+  /// Builds a question again (random) until its first ayah is not in [avoid].
+  /// Returns null when 80 tries all hit an ayah to avoid, so the caller can
+  /// try another question type.
+  ExamQuestion? _makeAvoiding(Set<int>? avoid, ExamQuestion? Function() make) {
+    if (avoid == null || avoid.isEmpty) return make();
+    for (var i = 0; i < 80; i++) {
+      _slotNote = null;
+      final m = make();
+      if (m == null) return null;
+      if (!avoid.contains(m.startGlobalAyah)) return m;
+    }
+    return null;
   }
 
   ExamQuestion? _make(
