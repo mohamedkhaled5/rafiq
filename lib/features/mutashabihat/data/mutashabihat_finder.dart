@@ -42,7 +42,7 @@ class MutGroup {
 class MutResult {
   const MutResult({required this.groups, required this.totalGroups, required this.words});
 
-  /// Groups to show (most repeated first), capped.
+  /// All groups found (most repeated first).
   final List<MutGroup> groups;
 
   /// All groups found before the cap.
@@ -54,8 +54,6 @@ class MutResult {
 
 class MutashabihatFinder {
   const MutashabihatFinder();
-
-  static const maxGroups = 300;
 
   /// Groups every sequence of [length] consecutive words (inside one ayah)
   /// that appears at least [minOccurrences] times in [words].
@@ -87,7 +85,7 @@ class MutashabihatFinder {
       return c != 0 ? c : a.value.first.compareTo(b.value.first);
     });
 
-    final shown = kept.take(maxGroups).map((e) {
+    final shown = kept.map((e) {
       final first = e.value.first;
       final phrase = [for (var k = 0; k < length; k++) words[first + k].shown].join(' ');
       return MutGroup(phrase: phrase, starts: e.value, length: length);

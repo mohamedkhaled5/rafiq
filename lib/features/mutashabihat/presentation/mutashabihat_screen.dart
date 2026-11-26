@@ -263,9 +263,7 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
               child: Text(
                 r.totalGroups == 0
                     ? 'لا توجد عبارات مكررة بهذه الإعدادات.'
-                    : r.totalGroups > MutashabihatFinder.maxGroups
-                        ? '${r.totalGroups} عبارة من $_usedLength كلمات. معروض الأكثر تكرارًا (${MutashabihatFinder.maxGroups}). ضيّق النطاق أو زوّد أقل عدد تكرار لرؤية الباقي.'
-                        : '${r.totalGroups} عبارة من $_usedLength كلمات.',
+                    : '${r.totalGroups} عبارة من $_usedLength كلمات (الأكثر تكرارًا أولًا). مرّر لأسفل لرؤية الكل.',
               ),
             ),
             Expanded(
