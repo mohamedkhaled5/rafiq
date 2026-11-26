@@ -4,18 +4,16 @@ import 'package:rafiq/core/providers/core_providers.dart';
 import 'package:rafiq/features/mushaf/presentation/mushaf_reader_screen.dart';
 
 class SurahsScreen extends ConsumerWidget {
-  const SurahsScreen({super.key});
+  const SurahsScreen({super.key, this.embedded = false});
+
+  /// True when shown inside a tab of the index screen (no app bar of its own).
+  final bool embedded;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(surahsProvider);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('القرآن الكريم'),
-        centerTitle: true,
-      ),
-      body: state.when(
+    final body = state.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, stack) => _LoadError(
           message: 'تعذر تحميل قائمة السور',
@@ -68,7 +66,15 @@ class SurahsScreen extends ConsumerWidget {
             },
           );
         },
+    );
+
+    if (embedded) return body;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('القرآن الكريم'),
+        centerTitle: true,
       ),
+      body: body,
     );
   }
 }

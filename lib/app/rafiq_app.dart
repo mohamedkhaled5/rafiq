@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:rafiq/features/downloads/presentation/downloads_screen.dart';
 import 'package:rafiq/features/exams/presentation/exams_home_screen.dart';
 import 'package:rafiq/features/mushaf/presentation/mushaf_reader_screen.dart';
+import 'package:rafiq/features/index/presentation/index_screen.dart';
 import 'package:rafiq/features/quran/presentation/surahs_screen.dart';
 
 class RafiqApp extends StatelessWidget {
@@ -18,6 +19,7 @@ class RafiqApp extends StatelessWidget {
     home: const MushafReaderScreen(initialPage: 1),
     routes: {
       '/surahs': (_) => const SurahsScreen(),
+      '/index': (_) => const IndexScreen(),
       '/exams': (_) => const ExamsHomeScreen(),
       '/downloads': (_) => const DownloadsScreen(),
     },

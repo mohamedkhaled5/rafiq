@@ -743,8 +743,8 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
             icon: const Icon(Icons.download_for_offline_outlined),
           ),
           IconButton(
-            tooltip: 'فهرس السور',
-            onPressed: () => Navigator.of(context).pushNamed('/surahs'),
+            tooltip: 'الفهرس (سور، أجزاء، أحزاب، منازل، ركوع)',
+            onPressed: () => Navigator.of(context).pushNamed('/index'),
             icon: const Icon(Icons.list_alt),
           ),
           IconButton(
