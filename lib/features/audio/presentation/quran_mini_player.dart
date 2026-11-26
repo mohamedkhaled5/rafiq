@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:rafiq/features/audio/domain/quran_audio_url_builder.dart';
+import 'package:rafiq/features/downloads/data/download_manager.dart';
 
 class QuranMiniPlayer extends StatefulWidget {
   const QuranMiniPlayer({super.key, required this.startGlobalAyah, required this.onAyahChanged});
@@ -105,6 +106,14 @@ class QuranMiniPlayerState extends State<QuranMiniPlayer> {
   final Map<String, int> _workingBitrate = {'ar.abdulsamad': 64};
 
   Future<void> _setAyahUrl(int global) async {
+    // Downloaded ayah: play the local file (works without internet).
+    final local = await DownloadManager.instance.localAyahPath(_reciter, global);
+    if (local != null) {
+      try {
+        await _player.setFilePath(local);
+        return;
+      } catch (_) {}
+    }
     final first = _workingBitrate[_reciter] ?? 128;
     final order = [first, ..._bitrateOrder.where((b) => b != first)];
     Object? lastError;

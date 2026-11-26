@@ -8,6 +8,7 @@ import 'package:rafiq/features/mutashabihat/presentation/mutashabihat_screen.dar
 import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
 
 import 'package:rafiq/features/mushaf/domain/page_navigation.dart';
+import 'package:rafiq/features/downloads/data/download_manager.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
 import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
 
@@ -737,6 +738,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
             icon: const Icon(Icons.quiz_outlined),
           ),
           IconButton(
+            tooltip: 'التحميلات (تفاسير وتلاوات بدون نت)',
+            onPressed: () => Navigator.of(context).pushNamed('/downloads'),
+            icon: const Icon(Icons.download_for_offline_outlined),
+          ),
+          IconButton(
             tooltip: 'فهرس السور',
             onPressed: () => Navigator.of(context).pushNamed('/surahs'),
             icon: const Icon(Icons.list_alt),
@@ -895,10 +901,24 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
 
   Future<List<(QuranEdition, String)>> _loadTafsirs(int surah, int ayah) async {
     final repo = ref.read(quranRepositoryProvider);
-    final editions = await repo.getEditions(type: 'tafsir');
+    List<QuranEdition> editions;
+    try {
+      editions = await repo.getEditions(type: 'tafsir');
+    } catch (_) {
+      // No internet: use the known tafsir list so downloaded ones still show.
+      editions = [
+        for (final t in DownloadManager.tafsirs)
+          QuranEdition(identifier: t.id, name: t.name, englishName: '', language: 'ar', format: 'text', type: 'tafsir', direction: 'rtl'),
+      ];
+    }
     final global = _globalAyahFromKey(surah, ayah);
     final out = <(QuranEdition, String)>[];
     for (final e in editions) {
+      final local = await DownloadManager.instance.localTafsirText(e.identifier, global);
+      if (local != null) {
+        out.add((e, local));
+        continue;
+      }
       try {
         final a = await repo.getAyah(global, edition: e.identifier);
         out.add((e, a.text));
