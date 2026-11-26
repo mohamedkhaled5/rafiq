@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:rafiq/features/audio/domain/quran_audio_url_builder.dart';
+import 'package:rafiq/features/audio/domain/quran_reciters.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
 
 class QuranMiniPlayer extends StatefulWidget {
@@ -14,13 +15,7 @@ class QuranMiniPlayer extends StatefulWidget {
 
 class QuranMiniPlayerState extends State<QuranMiniPlayer> {
   static const _surahCounts = [7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6];
-  static const _reciters = {
-    'العفاسي': 'ar.alafasy',
-    'الحصري': 'ar.husary',
-    'عبد الباسط': 'ar.abdulsamad',
-    'المنشاوي': 'ar.minshawi',
-    'محمد أيوب': 'ar.muhammadayyoub',
-  };
+  static const _reciters = quranReciters;
   final _player = AudioPlayer();
   StreamSubscription<PlayerState>? _stateSub;
   ProcessingState? _lastProcessing;
@@ -103,7 +98,7 @@ class QuranMiniPlayerState extends State<QuranMiniPlayer> {
   // only has 64 and lower, Minshawi and Ayyoub only 128). Try the best known
   // first, then the others, and remember the one that worked.
   static const _bitrateOrder = [128, 64, 48, 40, 32, 192];
-  final Map<String, int> _workingBitrate = {'ar.abdulsamad': 64};
+  final Map<String, int> _workingBitrate = Map<String, int>.of(reciterBitrates);
 
   Future<void> _setAyahUrl(int global) async {
     // Downloaded ayah: play the local file (works without internet).

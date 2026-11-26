@@ -6,6 +6,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:rafiq/features/audio/domain/quran_reciters.dart';
 
 class TafsirInfo {
   const TafsirInfo(this.id, this.name, this.approxDownloadMb, this.approxRawMb);
@@ -45,13 +46,7 @@ class DownloadManager extends ChangeNotifier {
     TafsirInfo('ar.miqbas', 'تنوير المقباس', 8.35, 28.73),
   ];
 
-  static const reciters = {
-    'العفاسي': 'ar.alafasy',
-    'الحصري': 'ar.husary',
-    'عبد الباسط': 'ar.abdulsamad',
-    'المنشاوي': 'ar.minshawi',
-    'محمد أيوب': 'ar.muhammadayyoub',
-  };
+  static const reciters = quranReciters;
 
   static const _bitrateOrder = [128, 64, 48, 40, 32, 192];
   static const _audioBase = 'https://cdn.islamic.network/quran/audio';
@@ -93,7 +88,7 @@ class DownloadManager extends ChangeNotifier {
   final Map<String, int> tafsirBytes = {};
   final Map<String, Map<int, int>> surahSizes = {};
   final Set<String> computingSizes = {};
-  final Map<String, int> _bitrate = {'ar.abdulsamad': 64};
+  final Map<String, int> _bitrate = Map<String, int>.of(reciterBitrates);
   final Map<String, List<String>> _tafsirCache = {};
   final List<Future<void> Function()> _jobs = [];
   bool _running = false;
