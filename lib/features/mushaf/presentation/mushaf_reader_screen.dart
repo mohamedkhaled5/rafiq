@@ -8,6 +8,8 @@ import 'package:rafiq/features/mutashabihat/presentation/mutashabihat_screen.dar
 import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
 
 import 'package:rafiq/features/mushaf/domain/page_navigation.dart';
+import 'package:rafiq/features/quran/data/offline_quran_data.dart';
+import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
 
 class MushafReaderScreen extends ConsumerStatefulWidget {
   const MushafReaderScreen({
@@ -44,6 +46,9 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   String? _selectedText;
   QvpWordInfo? _selectedWord;
   String? _selectedKey;
+  int? _selSurah;
+  int? _selAyah;
+  Map<int, String> _surahNames = const {};
   bool _bookmarkBusy = false;
   String? _pendingSearchKey;
   int _pendingSearchLen = 1;
@@ -55,6 +60,14 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     super.initState();
     _currentPage = MushafPageNavigation.validate(widget.initialPage);
     _initialize();
+    OfflineQuranData.load().then((d) {
+      if (mounted) setState(() => _surahNames = {for (final s in d.surahs) s.number: s.name});
+    }).catchError((_) {});
+  }
+
+  String _surahLabel(int n) {
+    final name = _surahNames[n];
+    return name == null ? '$n' : '$n ($name)';
   }
 
   Future<void> _initialize() async {
@@ -120,6 +133,8 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       _selectedWord = null;
       _selectedText = null;
       _selectedKey = null;
+      _selSurah = null;
+      _selAyah = null;
     });
 
     QvpPage? newPage;
@@ -238,8 +253,10 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     setState(() {
       _selectedWord = word;
       _selectedText = word.text;
+      _selSurah = word.surah;
+      _selAyah = word.ayah;
       _selectedKey =
-          'السورة ${word.surah} • الآية ${word.ayah} • الكلمة ${word.word}';
+          'السورة ${_surahLabel(word.surah)} • الآية ${word.ayah} • الكلمة ${word.word}';
     });
     _audioPlayerKey.currentState?.selectAyahIfIdle(
       _globalAyahFromKey(word.surah, word.ayah),
@@ -253,7 +270,9 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     setState(() {
       _selectedWord = null;
       _selectedText = null;
-      _selectedKey = 'السورة ${decoration.surah} • الآية ${decoration.ayah}';
+      _selSurah = decoration.surah;
+      _selAyah = decoration.ayah;
+      _selectedKey = 'السورة ${_surahLabel(decoration.surah)} • الآية ${decoration.ayah}';
     });
     _audioPlayerKey.currentState?.selectAyahIfIdle(
       _globalAyahFromKey(decoration.surah, decoration.ayah),
@@ -856,6 +875,8 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                     _selectedWord = null;
                     _selectedText = null;
                     _selectedKey = null;
+      _selSurah = null;
+      _selAyah = null;
                   });
                 },
               ),
@@ -869,6 +890,74 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
             child: CircularProgressIndicator(),
           ),
       ],
+    );
+  }
+
+  Future<List<(QuranEdition, String)>> _loadTafsirs(int surah, int ayah) async {
+    final repo = ref.read(quranRepositoryProvider);
+    final editions = await repo.getEditions(type: 'tafsir');
+    final global = _globalAyahFromKey(surah, ayah);
+    final out = <(QuranEdition, String)>[];
+    for (final e in editions) {
+      try {
+        final a = await repo.getAyah(global, edition: e.identifier);
+        out.add((e, a.text));
+      } catch (_) {
+        out.add((e, 'تعذر تحميل هذا التفسير.'));
+      }
+    }
+    return out;
+  }
+
+  void _showTafsir() {
+    final surah = _selSurah;
+    final ayah = _selAyah;
+    if (surah == null || ayah == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.7,
+        maxChildSize: 0.95,
+        builder: (ctx, controller) => FutureBuilder<List<(QuranEdition, String)>>(
+          future: _loadTafsirs(surah, ayah),
+          builder: (ctx, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snap.hasError || snap.data == null) {
+              return Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text('تعذر تحميل التفسير. تأكد من الإنترنت وحاول مرة أخرى.', textDirection: TextDirection.rtl),
+              );
+            }
+            final items = snap.data!;
+            return ListView(
+              controller: controller,
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  'تفسير ${_surahLabel(surah)} - الآية $ayah',
+                  textDirection: TextDirection.rtl,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                for (final it in items)
+                  ExpansionTile(
+                    initiallyExpanded: items.length == 1,
+                    title: Text(it.$1.name, textDirection: TextDirection.rtl),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: SelectableText(it.$2, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 18, height: 1.8)),
+                      ),
+                    ],
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -891,6 +980,12 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
             ),
           if (_selectedKey != null)
             Text(_selectedKey!, textDirection: TextDirection.rtl),
+          if (_selSurah != null && _selAyah != null)
+            TextButton.icon(
+              onPressed: _showTafsir,
+              icon: const Icon(Icons.menu_book_outlined),
+              label: const Text('تفسير الآية كاملة'),
+            ),
         ],
       ),
     );
