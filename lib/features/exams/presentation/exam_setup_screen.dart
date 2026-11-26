@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
+import 'package:rafiq/features/quran/data/offline_quran_data.dart';
 import 'package:rafiq/features/exams/data/mushaf_line_table.dart';
 import 'package:rafiq/features/exams/domain/typed_exam_builder.dart';
 import 'package:rafiq/features/exams/domain/exam_models.dart';
@@ -44,7 +45,7 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
 
   Future<void> _loadSurahs() async {
     try {
-      final result = await ref.read(quranRepositoryProvider).getSurahs();
+      final result = await ref.read(examQuranRepositoryProvider).getSurahs();
       if (mounted) setState(() => _surahs = result);
     } catch (e) {
       if (mounted) _message('تعذر تحميل قائمة السور: $e');
@@ -65,7 +66,7 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
   }
 
   Future<List<QuranAyah>> _loadScope() async {
-    final repository = ref.read(quranRepositoryProvider);
+    final repository = ref.read(examQuranRepositoryProvider);
     if (_scopeType == 0 && _cumulative) {
       // Direction 0 (Fatiha -> Nas): juz 1 up to the chosen juz.
       // Direction 1 (Nas -> Fatiha): the chosen juz up to juz 30.
@@ -94,10 +95,10 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
         }
         for (var i = 0; i < _manualRanges.length; i++) {
           final range = _manualRanges[i];
-          final startAyahs = await ref.read(quranRepositoryProvider).getSurah(range.startSurah);
+          final startAyahs = await ref.read(examQuranRepositoryProvider).getSurah(range.startSurah);
           final endAyahs = range.startSurah == range.endSurah
               ? startAyahs
-              : await ref.read(quranRepositoryProvider).getSurah(range.endSurah);
+              : await ref.read(examQuranRepositoryProvider).getSurah(range.endSurah);
           final start = startAyahs.where((a) => a.numberInSurah == range.startAyah).firstOrNull;
           final end = endAyahs.where((a) => a.numberInSurah == range.endAyah).firstOrNull;
           if (start == null || end == null || start.number > end.number) {
@@ -159,7 +160,7 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
         }
         if (!_allowRepeats && unavoidable > 0) {
           repeatWarning = 'النطاق صغير: لم أتمكن من منع التكرار بالكامل بين النماذج. تكرر $unavoidable سؤال (نفس آية البداية). وسّع النطاق أو قلّل عدد الأسئلة أو عدد النماذج.';
-          notes.insert(0, repeatWarning);
+          notes.insert(0, 'تنبيه: $repeatWarning');
         }
         _notes = notes;
       }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
+import 'package:rafiq/features/quran/data/offline_quran_data.dart';
 import 'package:rafiq/features/exams/data/exam_history_store.dart';
 import 'package:rafiq/features/exams/domain/exam_models.dart';
 import 'package:rafiq/features/exams/export/exam_export_service.dart';
@@ -90,7 +91,7 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
   }
 
   String _plainSurahName(int number) {
-    final list = ref.read(surahsProvider).value;
+    final list = ref.read(examSurahsProvider).value;
     if (list != null) {
       for (final s in list) {
         if (s.number == number) return s.name;
@@ -142,7 +143,7 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
         format: choice.$1,
         teacher: choice.$2,
         surahName: _plainSurahName,
-        loadSurah: (n) => ref.read(quranRepositoryProvider).getSurah(n),
+        loadSurah: (n) => ref.read(examQuranRepositoryProvider).getSurah(n),
       );
     } catch (e) {
       if (mounted) {
@@ -210,7 +211,7 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
 
   /// Surah name from the app's own surah list, with its number: "البقرة (2)".
   String _surahName(int number) {
-    final list = ref.watch(surahsProvider).value;
+    final list = ref.watch(examSurahsProvider).value;
     if (list != null) {
       for (final s in list) {
         if (s.number == number) return '${s.name} ($number)';
@@ -220,7 +221,7 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
   }
 
   String _surahLabel(ExamQuestion q) {
-    final list = ref.watch(surahsProvider).value;
+    final list = ref.watch(examSurahsProvider).value;
     if (list == null) return 'رقم ${q.startSurah}';
     for (final s in list) {
       if (s.number == q.startSurah) return s.name;
