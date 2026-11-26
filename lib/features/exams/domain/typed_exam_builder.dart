@@ -57,11 +57,27 @@ class TypedExamBuilder {
     ]..shuffle(rng);
 
     final notes = <String>[];
+    final slotNotes = <(ExamQuestion, String)>[];
     final chosen = <ExamQuestion>[];
     var repeated = 0;
+    // Section borders are jittered randomly for every model, so the same
+    // slot does not get the exact same slice (and the same passage) each time.
+    final cuts = <int>[0];
+    final jitter = (ayahs.length ~/ questionCount) ~/ 3;
+    for (var k = 1; k < questionCount; k++) {
+      final base = (k * ayahs.length) ~/ questionCount;
+      var c = base + (jitter > 0 ? rng.nextInt(2 * jitter + 1) - jitter : 0);
+      final lo = cuts.last + 2;
+      final hi = ayahs.length - 2 * (questionCount - k);
+      if (c < lo) c = lo;
+      if (c > hi) c = hi;
+      if (c < lo) c = lo;
+      cuts.add(c);
+    }
+    cuts.add(ayahs.length);
     for (var slot = 0; slot < questionCount; slot++) {
-      final from = (slot * ayahs.length) ~/ questionCount;
-      final to = ((slot + 1) * ayahs.length) ~/ questionCount;
+      final from = cuts[slot];
+      final to = cuts[slot + 1];
       final section = ayahs.sublist(from, to);
 
       // Try the planned type first, then the other selected types.
@@ -74,16 +90,26 @@ class TypedExamBuilder {
         _slotNote = null;
         made = _makeAvoiding(avoidStarts, () => _make(type, section, ayahs, surahByNumber, targetPages, lineTable, targetLines, rng));
         if (made != null) {
-          if (_slotNote != null) notes.add('السؤال ${slot + 1}: $_slotNote');
+          if (_slotNote != null) slotNotes.add((made, _slotNote!));
           if (type != slotTypes[slot]) {
-            notes.add(
-              'السؤال ${slot + 1}: نوع "${slotTypes[slot].label}" غير ممكن في هذا الجزء من النطاق، فتم استخدام "${type.label}".',
-            );
+            slotNotes.add((made, 'نوع "${slotTypes[slot].label}" غير ممكن في هذا الجزء من النطاق، فتم استخدام "${type.label}".'));
           }
           break;
         }
       }
-      made ??= _make(ExamQuestionType.fromTo, section, ayahs, surahByNumber, targetPages, lineTable, targetLines, rng);
+      if (made == null) {
+        // Nothing free was found (every try hit an ayah to avoid, or no type
+        // fits). Build without avoiding so the slot is never left out. If it
+        // lands on an avoided ayah it is counted in repeatedCount below.
+        _slotNote = null;
+        for (final type in [...order, ExamQuestionType.fromTo]) {
+          made = _make(type, section, ayahs, surahByNumber, targetPages, lineTable, targetLines, rng);
+          if (made != null) {
+            if (_slotNote != null) slotNotes.add((made, _slotNote!));
+            break;
+          }
+        }
+      }
       if (made == null) {
         throw StateError('تعذر إنشاء سؤال في هذا النطاق. قلّل عدد الأسئلة أو وسّع النطاق.');
       }
@@ -92,6 +118,11 @@ class TypedExamBuilder {
     }
 
     chosen.sort((a, b) => a.startGlobalAyah.compareTo(b.startGlobalAyah));
+    // Notes are numbered by the final question order (after sorting).
+    for (final sn in slotNotes) {
+      notes.add('السؤال ${chosen.indexOf(sn.$1) + 1}: ${sn.$2}');
+    }
+    notes.sort();
     return TypedExamResult([
       for (var i = 0; i < chosen.length; i++) chosen[i].withOrder(i + 1),
     ], notes, repeatedCount: repeated);

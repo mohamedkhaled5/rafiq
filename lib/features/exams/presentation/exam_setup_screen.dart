@@ -132,7 +132,8 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
           types: _types,
         );
         questions.addAll(result.questions);
-        final notes = <String>[...result.notes];
+        final multiM = (int.tryParse(_models.text.trim()) ?? 1) > 1;
+        final notes = <String>[for (final n in result.notes) multiM ? 'النموذج 1 - $n' : n];
         // Switch off: later models avoid the first ayah of every question
         // already used in this batch.
         final usedStarts = <int>{for (final q in result.questions) q.startGlobalAyah};
@@ -155,7 +156,7 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
           unavoidable += next.repeatedCount;
           usedStarts.addAll(next.questions.map((q) => q.startGlobalAyah));
           for (final n in next.notes) {
-            if (!notes.contains(n)) notes.add(n);
+            notes.add('النموذج ${m + 1} - $n');
           }
         }
         if (!_allowRepeats && unavoidable > 0) {

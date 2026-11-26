@@ -28,6 +28,8 @@ class ExamPreviewScreen extends ConsumerStatefulWidget {
 
 class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
   Map<int, List<PreviousQuestionMatch>> _previous = const {};
+  // History status of every model (index -> question order -> matches).
+  Map<int, Map<int, List<PreviousQuestionMatch>>> _previousAll = const {};
   late bool _saved = widget.alreadySaved;
   bool _saving = false;
   bool _exporting = false;
@@ -46,8 +48,25 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
 
   Future<void> _loadPrevious() async {
     try {
-      final found = await _store.findPrevious(_exam);
-      if (mounted) setState(() => _previous = found);
+      final list = _multi ? widget.models : [widget.exam];
+      final siblingIds = {for (final m in list) m.id};
+      final all = <int, Map<int, List<PreviousQuestionMatch>>>{};
+      for (var i = 0; i < list.length; i++) {
+        final found = await _store.findPrevious(list[i]);
+        // Models saved together are not "previous" exams of each other.
+        final clean = <int, List<PreviousQuestionMatch>>{};
+        found.forEach((k, v) {
+          final f = v.where((m) => !siblingIds.contains(m.examId)).toList();
+          if (f.isNotEmpty) clean[k] = f;
+        });
+        all[i] = clean;
+      }
+      if (mounted) {
+        setState(() {
+          _previousAll = all;
+          _previous = all[_multi ? _sel : 0] ?? const {};
+        });
+      }
     } catch (_) {
       // The history check is informational only; ignore failures.
     }
@@ -229,6 +248,64 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
     return 'رقم ${q.startSurah}';
   }
 
+  /// Other models that ask the same first ayah (app only, never exported).
+  /// Returns model numbers (1-based); [exactOnly] gives those with the same
+  /// start and end too.
+  List<int> _repeatsIn(ExamQuestion q) {
+    if (!_multi) return const [];
+    final out = <int>[];
+    for (var i = 0; i < widget.models.length; i++) {
+      if (i == _sel) continue;
+      for (final o in widget.models[i].questions) {
+        if (o.startGlobalAyah == q.startGlobalAyah) {
+          out.add(i + 1);
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  bool _modelHasRepeat(int i) {
+    if ((_previousAll[i] ?? const {}).isNotEmpty) return true;
+    for (final q in widget.models[i].questions) {
+      for (var j = 0; j < widget.models.length; j++) {
+        if (j == i) continue;
+        if (widget.models[j].questions.any((o) => o.startGlobalAyah == q.startGlobalAyah)) return true;
+      }
+    }
+    return false;
+  }
+
+  bool _showNotes = false;
+
+  int _notesCount(ExamRecord exam) {
+    var n = widget.notes.length;
+    if (_multi) n += exam.questions.where((q) => _repeatsIn(q).isNotEmpty).length;
+    return n;
+  }
+
+  Widget _repeatBadge(List<int> models) {
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: Colors.lightBlue.shade100,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(children: [
+        const Icon(Icons.repeat, size: 18, color: Colors.blue),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            'هذا السؤال مكرر في ${models.length > 1 ? 'النماذج' : 'النموذج'} ${models.join('، ')} من النماذج الحالية',
+            style: const TextStyle(fontSize: 13),
+          ),
+        ),
+      ]),
+    );
+  }
+
   Widget _badge(List<PreviousQuestionMatch> matches) {
     final exactOnes = matches.where((m) => m.exact).toList();
     final first = (exactOnes.isNotEmpty ? exactOnes : matches).first;
@@ -268,14 +345,13 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
                 children: [
                   for (var i = 0; i < widget.models.length; i++)
                     ChoiceChip(
-                      label: Text('النموذج ${i + 1}'),
+                      label: Text(_modelHasRepeat(i) ? 'النموذج ${i + 1}  ⚠' : 'النموذج ${i + 1}'),
                       selected: _sel == i,
                       onSelected: (_) {
                         setState(() {
                           _sel = i;
-                          _previous = const {};
+                          _previous = _previousAll[i] ?? const {};
                         });
-                        _loadPrevious();
                       },
                     ),
                 ],
@@ -283,11 +359,35 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
             ),
           Text(exam.title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
           Text(exam.scopeLabel, textAlign: TextAlign.center),
-          for (final n in widget.notes)
+          if (_notesCount(exam) > 0)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text(n, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
+              child: Center(
+                child: TextButton.icon(
+                  onPressed: () => setState(() => _showNotes = !_showNotes),
+                  icon: Icon(_showNotes ? Icons.expand_less : Icons.expand_more),
+                  label: Text('ملاحظات (${_notesCount(exam)})'),
+                ),
+              ),
             ),
+          if (_showNotes) ...[
+            for (final n in widget.notes)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(n, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
+              ),
+            if (_multi)
+              for (final q in exam.questions)
+                if (_repeatsIn(q).isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'السؤال ${q.order}: مكرر في ${_repeatsIn(q).length > 1 ? 'النماذج' : 'النموذج'} ${_repeatsIn(q).join('، ')}',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: Colors.blue.shade800),
+                    ),
+                  ),
+          ],
           const SizedBox(height: 20),
           for (final q in exam.questions)
             Card(
@@ -304,6 +404,7 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   if (_previous[q.order] != null) _badge(_previous[q.order]!),
+                  if (_repeatsIn(q).isNotEmpty) _repeatBadge(_repeatsIn(q)),
                 ]),
               ),
             ),
