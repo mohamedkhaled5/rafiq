@@ -845,7 +845,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                     _viewController.scale <= 1.05 &&
                     dx.abs() >= 65 &&
                     dy < 90) {
-                  if (dx < 0) {
+                  if (dx > 0) {
                     final next = MushafPageNavigation.next(_currentPage);
                     if (next != null) _goToPage(next);
                   } else {
@@ -987,14 +987,12 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             IconButton.filledTonal(
-              tooltip: 'الصفحة السابقة',
+              tooltip: 'الصفحة التالية',
               onPressed: _loading
                   ? null
                   : () {
-                      final previous = MushafPageNavigation.previous(
-                        _currentPage,
-                      );
-                      if (previous != null) _goToPage(previous);
+                      final next = MushafPageNavigation.next(_currentPage);
+                      if (next != null) _goToPage(next);
                     },
               icon: const Icon(Icons.chevron_right),
             ),
@@ -1003,12 +1001,14 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
             IconButton.filledTonal(
-              tooltip: 'الصفحة التالية',
+              tooltip: 'الصفحة السابقة',
               onPressed: _loading
                   ? null
                   : () {
-                      final next = MushafPageNavigation.next(_currentPage);
-                      if (next != null) _goToPage(next);
+                      final previous = MushafPageNavigation.previous(
+                        _currentPage,
+                      );
+                      if (previous != null) _goToPage(previous);
                     },
               icon: const Icon(Icons.chevron_left),
             ),
