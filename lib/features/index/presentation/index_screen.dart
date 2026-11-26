@@ -4,7 +4,7 @@ import 'package:rafiq/features/mushaf/presentation/mushaf_reader_screen.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
 import 'package:rafiq/features/quran/presentation/surahs_screen.dart';
 
-/// Index with side-by-side tabs: surahs, juz, hizb, manzil, ruku.
+/// Index with side-by-side tabs: surahs, juz, hizb, manzil.
 class IndexScreen extends StatefulWidget {
   const IndexScreen({super.key});
   @override
@@ -82,7 +82,7 @@ class _IndexScreenState extends State<IndexScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 5,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('الفهرس'),
@@ -94,7 +94,6 @@ class _IndexScreenState extends State<IndexScreen> {
               Tab(text: 'الأجزاء'),
               Tab(text: 'الأحزاب'),
               Tab(text: 'المنازل'),
-              Tab(text: 'الركوع'),
             ],
           ),
         ),
@@ -109,7 +108,6 @@ class _IndexScreenState extends State<IndexScreen> {
               showText: true,
             ),
             _list(manzilStarts, (i) => 'المنزل ${i + 1}'),
-            _list(rukuStarts, (i) => 'الركوع ${i + 1}'),
           ],
         ),
       ),
