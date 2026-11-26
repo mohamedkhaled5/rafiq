@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:rafiq/features/audio/domain/quran_reciters.dart';
+import 'package:rafiq/features/surah_audio/data/surah_reciters.dart';
 
 class TafsirInfo {
   const TafsirInfo(this.id, this.name, this.approxDownloadMb, this.approxRawMb);
@@ -374,6 +375,134 @@ class DownloadManager extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  // ------------------------------------------------- whole-surah files
+
+  /// reciter -> surah -> bytes on the device (one mp3 per surah).
+  final Map<String, Map<int, int>> surahFileBytes = {};
+
+  /// reciter -> surah -> size on the server (HEAD request, nothing downloaded).
+  final Map<String, Map<int, int>> surahFileSizes = {};
+  final Set<String> computingSurahFileSizes = {};
+
+  Future<Directory> _surahFilesDir(String reciter) async =>
+      Directory('${(await root()).path}/surah_audio/$reciter');
+
+  Future<String?> localSurahPath(String reciter, int surah) async {
+    try {
+      final f = File('${(await _surahFilesDir(reciter)).path}/$surah.mp3');
+      if (await f.exists() && await f.length() > 0) return f.path;
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> refreshSurahFiles(String reciter) async {
+    final map = <int, int>{};
+    final dir = await _surahFilesDir(reciter);
+    if (await dir.exists()) {
+      await for (final e in dir.list()) {
+        if (e is! File || !e.path.endsWith('.mp3')) continue;
+        final n = int.tryParse(e.path.split('/').last.replaceAll('.mp3', ''));
+        if (n != null) map[n] = await e.length();
+      }
+    }
+    surahFileBytes[reciter] = map;
+    notifyListeners();
+  }
+
+  /// Reciters that have at least one whole-surah file on the device.
+  Future<List<String>> recitersWithSurahFiles() async {
+    final base = Directory('${(await root()).path}/surah_audio');
+    final out = <String>[];
+    if (!await base.exists()) return out;
+    await for (final e in base.list()) {
+      if (e is! Directory) continue;
+      final id = e.path.split('/').last;
+      var has = false;
+      await for (final f in e.list()) {
+        if (f is File && f.path.endsWith('.mp3')) {
+          has = true;
+          break;
+        }
+      }
+      if (has) out.add(id);
+    }
+    return out;
+  }
+
+  void downloadSurahFiles(String reciter, Iterable<int> surahs) {
+    for (final s in surahs) {
+      if (surahFileBytes[reciter]?.containsKey(s) ?? false) continue;
+      _enqueue('s:$reciter:$s', () => _surahFileJob(reciter, s));
+    }
+  }
+
+  Future<void> _surahFileJob(String reciter, int surah) async {
+    final key = 's:$reciter:$surah';
+    final dir = await _surahFilesDir(reciter);
+    await dir.create(recursive: true);
+    final file = File('${dir.path}/$surah.mp3');
+    if (await file.exists() && await file.length() > 0) return;
+    await _waitAllowed();
+    var lastNotify = 0;
+    final part = '${file.path}.part';
+    await _dio.download(
+      surahFileUrl(reciter, surah),
+      part,
+      cancelToken: _cancel,
+      options: Options(receiveTimeout: const Duration(minutes: 10)),
+      onReceiveProgress: (received, total) {
+        progress[key] = total > 0 ? received / total : null;
+        final now = DateTime.now().millisecondsSinceEpoch;
+        if (now - lastNotify > 400) {
+          lastNotify = now;
+          notifyListeners();
+        }
+      },
+    );
+    await File(part).rename(file.path);
+    await refreshSurahFiles(reciter);
+  }
+
+  Future<void> deleteSurahFile(String reciter, int surah) async {
+    final key = 's:$reciter:$surah';
+    if (progress.containsKey(key) || queued.contains(key)) return;
+    final f = File('${(await _surahFilesDir(reciter)).path}/$surah.mp3');
+    if (await f.exists()) await f.delete();
+    await refreshSurahFiles(reciter);
+  }
+
+  Future<void> computeSurahFileSizes(String reciter) async {
+    if (computingSurahFileSizes.contains(reciter)) return;
+    computingSurahFileSizes.add(reciter);
+    notifyListeners();
+    try {
+      final sizes = surahFileSizes[reciter] ??= {};
+      var next = 1;
+      var failed = false;
+      Future<void> worker() async {
+        while (next <= 114 && !failed) {
+          final s = next++;
+          if (sizes.containsKey(s)) continue;
+          try {
+            final r = await _dio.head(surahFileUrl(reciter, s));
+            final len = int.tryParse(r.headers.value('content-length') ?? '');
+            if (len != null) {
+              sizes[s] = len;
+              notifyListeners();
+            }
+          } catch (_) {
+            failed = true;
+          }
+        }
+      }
+
+      await Future.wait([for (var i = 0; i < 6; i++) worker()]);
+    } finally {
+      computingSurahFileSizes.remove(reciter);
+      notifyListeners();
+    }
   }
 
   // --------------------------------------------------------------- tafsir

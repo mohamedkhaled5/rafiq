@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
+import 'package:rafiq/features/surah_audio/data/surah_reciters.dart';
 
 String _mb(num bytes) => '${(bytes / 1000000).toStringAsFixed(1)} ميجا';
 
@@ -14,6 +15,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   final _dm = DownloadManager.instance;
   String _reciter = 'ar.alafasy';
   final Set<int> _selected = {};
+  String _sReciter = 'ar.alafasy';
+  final Set<int> _sSelected = {};
   Map<int, String> _names = const {};
 
   @override
@@ -22,6 +25,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     _dm.init();
     _dm.refreshTafsir();
     _openReciter(_reciter);
+    _dm.refreshSurahFiles(_sReciter);
+    _dm.computeSurahFileSizes(_sReciter);
     OfflineQuranData.load().then((d) {
       if (mounted) setState(() => _names = {for (final s in d.surahs) s.number: s.name});
     }).catchError((_) {});
@@ -49,11 +54,11 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('التحميلات'),
-          bottom: const TabBar(tabs: [Tab(text: 'التفاسير'), Tab(text: 'التلاوات')]),
+          bottom: const TabBar(tabs: [Tab(text: 'التفاسير'), Tab(text: 'التلاوات (آية آية)'), Tab(text: 'السور كاملة')]),
         ),
         body: AnimatedBuilder(
           animation: _dm,
@@ -74,7 +79,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                     TextButton(onPressed: _dm.cancelAll, child: const Text('إيقاف الكل')),
                   ]),
                 ),
-              Expanded(child: TabBarView(children: [_tafsirTab(), _audioTab()])),
+              Expanded(child: TabBarView(children: [_tafsirTab(), _audioTab(), _surahFilesTab()])),
             ],
           ),
         ),
@@ -131,6 +136,177 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                       ? 'في الانتظار'
                       : 'حوالي ${t.approxDownloadMb.toStringAsFixed(1)} ميجا')),
       trailing: trailing,
+    );
+  }
+
+  Future<void> _pickSurahReciter() async {
+    var q = '';
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final list = [
+            for (final r in surahReciters)
+              if (q.isEmpty || (r[0] as String).contains(q)) r,
+          ];
+          return SizedBox(
+            height: MediaQuery.of(ctx).size.height * 0.8,
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: TextField(
+                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'ابحث عن قارئ'),
+                  onChanged: (v) => setSheet(() => q = v.trim()),
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: list.length,
+                  itemBuilder: (c, i) => ListTile(title: Text(list[i][0] as String), onTap: () => Navigator.pop(c, list[i][1] as String)),
+                ),
+              ),
+            ]),
+          );
+        },
+      ),
+    );
+    if (id == null || !mounted) return;
+    setState(() {
+      _sReciter = id;
+      _sSelected.clear();
+    });
+    _dm.refreshSurahFiles(id);
+    _dm.computeSurahFileSizes(id);
+  }
+
+  Widget _surahFilesTab() {
+    final files = _dm.surahFileBytes[_sReciter] ?? const <int, int>{};
+    final sizes = _dm.surahFileSizes[_sReciter] ?? const <int, int>{};
+    final computing = _dm.computingSurahFileSizes.contains(_sReciter);
+    final onDevice = files.values.fold<int>(0, (a, b) => a + b);
+    var selBytes = 0;
+    var selUnknown = false;
+    for (final s in _sSelected) {
+      final v = sizes[s];
+      if (v == null) {
+        selUnknown = true;
+      } else {
+        selBytes += v;
+      }
+    }
+    final allKnown = sizes.length == 114 ? sizes.values.fold<int>(0, (a, b) => a + b) : null;
+    return Column(
+      children: [
+        ListTile(
+          title: Text(surahReciterNames[_sReciter] ?? _sReciter),
+          subtitle: Text(
+            'على الجهاز: ${_mb(onDevice)}'
+            '${allKnown != null ? ' • القرآن كامل: ${_mb(allKnown)}' : computing ? ' • جارٍ حساب الأحجام (${sizes.length}/114)...' : ''}',
+          ),
+          trailing: const Icon(Icons.arrow_drop_down),
+          onTap: _pickSurahReciter,
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Wrap(spacing: 8, children: [
+            OutlinedButton(
+              onPressed: () => setState(() {
+                if (_sSelected.length == 114) {
+                  _sSelected.clear();
+                } else {
+                  _sSelected.addAll([for (var i = 1; i <= 114; i++) i]);
+                }
+              }),
+              child: Text(_sSelected.length == 114 ? 'إلغاء تحديد الكل' : 'تحديد الكل'),
+            ),
+            FilledButton.tonal(
+              onPressed: () => _dm.downloadSurahFiles(_sReciter, [for (var i = 1; i <= 114; i++) i]),
+              child: const Text('تحميل القرآن كامل'),
+            ),
+          ]),
+        ),
+        Expanded(
+          child: ListView.builder(
+            itemCount: 114,
+            itemBuilder: (context, i) {
+              final s = i + 1;
+              final key = 's:$_sReciter:$s';
+              final running = _dm.progress.containsKey(key);
+              final queued = _dm.queued.contains(key);
+              final have = files.containsKey(s);
+              final size = sizes[s];
+              final p = _dm.progress[key];
+              final status = _dm.errors[key] ??
+                  (running
+                      ? 'جارٍ التحميل${p == null ? '' : ' ${(p * 100).round()}%'}'
+                      : queued
+                          ? 'في الانتظار'
+                          : have
+                              ? 'تم التحميل'
+                              : '');
+              return CheckboxListTile(
+                dense: true,
+                value: _sSelected.contains(s),
+                onChanged: (v) => setState(() {
+                  if (v == true) {
+                    _sSelected.add(s);
+                  } else {
+                    _sSelected.remove(s);
+                  }
+                }),
+                title: Text('$s. ${_names[s] ?? 'سورة $s'}'),
+                subtitle: Text('${size != null ? _mb(size) : 'الحجم قيد الحساب'}${status.isEmpty ? '' : ' • $status'}'),
+                secondary: running
+                    ? SizedBox(width: 24, height: 24, child: CircularProgressIndicator(value: p, strokeWidth: 3))
+                    : queued
+                        ? const Icon(Icons.schedule)
+                        : have
+                            ? const Icon(Icons.check_circle, color: Colors.green)
+                            : null,
+              );
+            },
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _sSelected.isEmpty
+                      ? null
+                      : () {
+                          _dm.downloadSurahFiles(_sReciter, _sSelected.toList()..sort());
+                          setState(() => _sSelected.clear());
+                        },
+                  icon: const Icon(Icons.download),
+                  label: Text(_sSelected.isEmpty ? 'تحميل المحدد' : 'تحميل (${_sSelected.length}) ${selUnknown ? '' : '- ${_mb(selBytes)}'}'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _sSelected.isEmpty
+                      ? null
+                      : () async {
+                          final list = _sSelected.where(files.containsKey).toList()..sort();
+                          if (list.isEmpty) return;
+                          if (!await _confirm('حذف ${list.length} سورة لهذا القارئ؟')) return;
+                          for (final s in list) {
+                            await _dm.deleteSurahFile(_sReciter, s);
+                          }
+                          if (mounted) setState(() => _sSelected.clear());
+                        },
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('حذف المحدد'),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ],
     );
   }
 

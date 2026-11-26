@@ -738,6 +738,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
             icon: const Icon(Icons.quiz_outlined),
           ),
           IconButton(
+            tooltip: 'تلاوة السور كاملة',
+            onPressed: () => Navigator.of(context).pushNamed('/surah-player'),
+            icon: const Icon(Icons.headphones_outlined),
+          ),
+          IconButton(
             tooltip: 'التحميلات (تفاسير وتلاوات بدون نت)',
             onPressed: () => Navigator.of(context).pushNamed('/downloads'),
             icon: const Icon(Icons.download_for_offline_outlined),

@@ -4,6 +4,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:rafiq/features/audio/domain/quran_audio_url_builder.dart';
 import 'package:rafiq/features/audio/domain/quran_reciters.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
+import 'package:rafiq/features/surah_audio/domain/surah_audio_service.dart';
 
 class QuranMiniPlayer extends StatefulWidget {
   const QuranMiniPlayer({super.key, required this.startGlobalAyah, required this.onAyahChanged});
@@ -30,6 +31,7 @@ class QuranMiniPlayerState extends State<QuranMiniPlayer> {
   void initState() {
     super.initState();
     _current = widget.startGlobalAyah.clamp(1, 6236).toInt();
+    stopMiniPlayerSignal.addListener(_onSurahPlayerStarted);
     _rangeStart = _rangeEnd = _current;
     _stateSub = _player.playerStateStream.listen((state) {
       // React only to the moment playback completes, not to every later event
@@ -80,11 +82,14 @@ class QuranMiniPlayerState extends State<QuranMiniPlayer> {
     await _playAyah(result);
   }
 
+  void _onSurahPlayerStarted() { _player.pause(); }
+
   @override
-  void dispose() { _stateSub?.cancel(); _player.dispose(); super.dispose(); }
+  void dispose() { stopMiniPlayerSignal.removeListener(_onSurahPlayerStarted); _stateSub?.cancel(); _player.dispose(); super.dispose(); }
 
   Future<void> _playAyah(int global) async {
     if (global < 1 || global > 6236) return;
+    SurahAudioService.handler?.pause();
     setState(() { _loading = true; _error = null; _current = global; _hasStarted = true; });
     try {
       await _setAyahUrl(global);
