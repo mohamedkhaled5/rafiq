@@ -10,7 +10,7 @@ import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
 import 'package:rafiq/features/mushaf/domain/page_navigation.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
-import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
+import 'package:rafiq/features/quran/domain/repositories/quran_repository.dart';
 
 class MushafReaderScreen extends ConsumerStatefulWidget {
   const MushafReaderScreen({
@@ -899,40 +899,21 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     );
   }
 
-  Future<List<(QuranEdition, String)>> _loadTafsirs(int surah, int ayah) async {
-    final repo = ref.read(quranRepositoryProvider);
-    List<QuranEdition> editions;
-    try {
-      editions = await repo.getEditions(type: 'tafsir');
-    } catch (_) {
-      // No internet: use the known tafsir list so downloaded ones still show.
-      editions = [
-        for (final t in DownloadManager.tafsirs)
-          QuranEdition(identifier: t.id, name: t.name, englishName: '', language: 'ar', format: 'text', type: 'tafsir', direction: 'rtl'),
-      ];
-    }
-    final global = _globalAyahFromKey(surah, ayah);
-    final out = <(QuranEdition, String)>[];
-    for (final e in editions) {
-      final local = await DownloadManager.instance.localTafsirText(e.identifier, global);
-      if (local != null) {
-        out.add((e, local));
-        continue;
-      }
-      try {
-        final a = await repo.getAyah(global, edition: e.identifier);
-        out.add((e, a.text));
-      } catch (_) {
-        out.add((e, 'تعذر تحميل هذا التفسير.'));
-      }
-    }
-    return out;
-  }
-
-  void _showTafsir() {
+  Future<void> _showTafsir() async {
     final surah = _selSurah;
     final ayah = _selAyah;
     if (surah == null || ayah == null) return;
+    final global = _globalAyahFromKey(surah, ayah);
+    final dm = DownloadManager.instance;
+    await dm.refreshTafsir();
+    if (!mounted) return;
+    // Downloaded editions first; every edition loads on its own.
+    final list = [...DownloadManager.tafsirs]
+      ..sort((x, y) {
+        final dx = dm.tafsirBytes.containsKey(x.id) ? 0 : 1;
+        final dy = dm.tafsirBytes.containsKey(y.id) ? 0 : 1;
+        return dx.compareTo(dy);
+      });
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -940,42 +921,23 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         expand: false,
         initialChildSize: 0.7,
         maxChildSize: 0.95,
-        builder: (ctx, controller) => FutureBuilder<List<(QuranEdition, String)>>(
-          future: _loadTafsirs(surah, ayah),
-          builder: (ctx, snap) {
-            if (snap.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snap.hasError || snap.data == null) {
-              return Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text('تعذر تحميل التفسير. تأكد من الإنترنت وحاول مرة أخرى.', textDirection: TextDirection.rtl),
-              );
-            }
-            final items = snap.data!;
-            return ListView(
-              controller: controller,
-              padding: const EdgeInsets.all(16),
-              children: [
-                Text(
-                  'تفسير ${_surahLabel(surah)} - الآية $ayah',
-                  textDirection: TextDirection.rtl,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                for (final it in items)
-                  ExpansionTile(
-                    initiallyExpanded: items.length == 1,
-                    title: Text(it.$1.name, textDirection: TextDirection.rtl),
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: SelectableText(it.$2, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 18, height: 1.8)),
-                      ),
-                    ],
-                  ),
-              ],
-            );
-          },
+        builder: (ctx, controller) => ListView(
+          controller: controller,
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(
+              'تفسير ${_surahLabel(surah)} - الآية $ayah',
+              textDirection: TextDirection.rtl,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            for (final t in list)
+              _TafsirTile(
+                key: ValueKey(t.id),
+                info: t,
+                global: global,
+                repo: ref.read(quranRepositoryProvider),
+              ),
+          ],
         ),
       ),
     );
@@ -1048,6 +1010,67 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// One tafsir edition in the sheet: reads the downloaded file at once; when not
+/// downloaded it loads this ayah live and shows it as soon as it arrives.
+class _TafsirTile extends StatefulWidget {
+  const _TafsirTile({super.key, required this.info, required this.global, required this.repo});
+  final TafsirInfo info;
+  final int global;
+  final QuranRepository repo;
+
+  @override
+  State<_TafsirTile> createState() => _TafsirTileState();
+}
+
+class _TafsirTileState extends State<_TafsirTile> {
+  String? _text;
+  String? _error;
+  bool _offline = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final local = await DownloadManager.instance.localTafsirText(widget.info.id, widget.global);
+    if (local != null) {
+      if (mounted) setState(() { _text = local; _offline = true; });
+      return;
+    }
+    try {
+      final a = await widget.repo.getAyah(widget.global, edition: widget.info.id);
+      if (mounted) setState(() => _text = a.text);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'تعذر تحميل هذا التفسير (تأكد من الإنترنت).');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = Text(widget.info.name + (_offline ? '  (محمّل)' : ''), textDirection: TextDirection.rtl);
+    if (_text == null) {
+      return ListTile(
+        title: title,
+        subtitle: _error == null ? null : Text(_error!, textDirection: TextDirection.rtl),
+        trailing: _error == null ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.error_outline),
+      );
+    }
+    return ExpansionTile(
+      key: ValueKey('${widget.info.id}-open'),
+      initiallyExpanded: true,
+      title: title,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: SelectableText(_text!, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 18, height: 1.8)),
+        ),
+      ],
     );
   }
 }
