@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:rafiq/core/providers/core_providers.dart';
+import 'package:rafiq/features/quran/data/offline_quran_data.dart';
 import 'package:rafiq/features/mushaf/presentation/mushaf_reader_screen.dart';
+
+/// Surah list from the Mushaf files bundled in the app (works offline).
+final offlineSurahsProvider = FutureProvider((ref) async => (await OfflineQuranData.load()).surahs);
 
 class SurahsScreen extends ConsumerWidget {
   const SurahsScreen({super.key, this.embedded = false});
@@ -11,13 +14,13 @@ class SurahsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(surahsProvider);
+    final state = ref.watch(offlineSurahsProvider);
 
     final body = state.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, stack) => _LoadError(
           message: 'تعذر تحميل قائمة السور',
-          onRetry: () => ref.invalidate(surahsProvider),
+          onRetry: () => ref.invalidate(offlineSurahsProvider),
         ),
         data: (surahs) {
           if (surahs.isEmpty) {
@@ -38,7 +41,7 @@ class SurahsScreen extends ConsumerWidget {
                 ),
                 leading: CircleAvatar(child: Text('${surah.number}')),
                 title: Text(
-                  surah.name,
+                  'سورة ${surah.name}',
                   textDirection: TextDirection.rtl,
                   style: const TextStyle(
                     fontSize: 19,

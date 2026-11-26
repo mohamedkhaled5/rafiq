@@ -13,12 +13,18 @@ class IndexScreen extends StatefulWidget {
 
 class _IndexScreenState extends State<IndexScreen> {
   Map<int, String> _names = const {};
+  Map<int, String> _texts = const {}; // surah * 1000 + ayah -> ayah text
 
   @override
   void initState() {
     super.initState();
     OfflineQuranData.load().then((d) {
-      if (mounted) setState(() => _names = {for (final s in d.surahs) s.number: s.name});
+      if (mounted) {
+        setState(() {
+          _names = {for (final s in d.surahs) s.number: s.name};
+          _texts = {for (final a in d.ayahs) a.surahNumber * 1000 + a.numberInSurah: a.text};
+        });
+      }
     }).catchError((_) {});
   }
 
@@ -35,7 +41,7 @@ class _IndexScreenState extends State<IndexScreen> {
     );
   }
 
-  Widget _list(List<int> data, String Function(int) title, {bool Function(int)? bold}) {
+  Widget _list(List<int> data, String Function(int) title, {bool Function(int)? bold, bool showText = false}) {
     final count = data.length ~/ 3;
     return ListView.separated(
       itemCount: count,
@@ -46,7 +52,25 @@ class _IndexScreenState extends State<IndexScreen> {
           title(i),
           style: TextStyle(fontSize: 17, fontWeight: (bold?.call(i) ?? true) ? FontWeight.w600 : FontWeight.normal),
         ),
-        subtitle: Text(_where(data, i)),
+        subtitle: showText
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_texts[data[i * 3] * 1000 + data[i * 3 + 1]] != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Text(
+                        _texts[data[i * 3] * 1000 + data[i * 3 + 1]]!,
+                        textDirection: TextDirection.rtl,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 16, height: 1.5),
+                      ),
+                    ),
+                  Text(_where(data, i)),
+                ],
+              )
+            : Text(_where(data, i)),
         trailing: const Icon(Icons.chevron_left),
         onTap: () => _open(data, i),
       ),
@@ -77,11 +101,12 @@ class _IndexScreenState extends State<IndexScreen> {
         body: TabBarView(
           children: [
             const SurahsScreen(embedded: true),
-            _list(juzStarts, (i) => 'الجزء ${i + 1}'),
+            _list(juzStarts, (i) => 'الجزء ${i + 1}', showText: true),
             _list(
               hizbQuarterStarts,
               (i) => '${_quarterNames[i % 4]}الحزب ${i ~/ 4 + 1}',
               bold: (i) => i % 4 == 0,
+              showText: true,
             ),
             _list(manzilStarts, (i) => 'المنزل ${i + 1}'),
             _list(rukuStarts, (i) => 'الركوع ${i + 1}'),
