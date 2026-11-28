@@ -11,6 +11,10 @@ import 'package:rafiq/features/word_meanings/data/word_meanings_repository.dart'
 import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
 
 import 'package:rafiq/features/mushaf/data/last_read_store.dart';
+import 'package:rafiq/features/wird/data/wird_hooks.dart';
+import 'package:rafiq/features/wird/data/wird_store.dart';
+import 'package:rafiq/features/wird/presentation/wird_mark.dart';
+import 'package:rafiq/features/wird/presentation/wird_screen.dart';
 import 'package:rafiq/features/mushaf/domain/page_navigation.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
@@ -56,6 +60,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   Future<WordMeanings>? _meaningsFuture;
   QvpWordInfo? _selectedWord;
   String? _selectedKey;
+  bool _wirdHere = false;
   int? _selSurah;
   int? _selAyah;
   Map<int, String> _surahNames = const {};
@@ -70,6 +75,8 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     super.initState();
     _currentPage = MushafPageNavigation.validate(widget.initialPage);
     _initialize();
+    WirdHooks.init();
+    WirdStore.changes.addListener(_refreshWird);
     OfflineQuranData.load().then((d) {
       if (mounted) setState(() => _surahNames = {for (final s in d.surahs) s.number: s.name});
     }).catchError((_) {});
@@ -207,6 +214,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         _error = null;
       });
       LastReadStore.save(target);
+      _refreshWird();
 
       newPage = null;
       if (_audioSurah != null &&
@@ -744,6 +752,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
 
   @override
   void dispose() {
+    WirdStore.changes.removeListener(_refreshWird);
     _loadRequest++;
     _page?.dispose();
     _atlas?.dispose();
@@ -827,6 +836,16 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               ),
             ),
             _menuSection('الصفحة'),
+            _menuTile(
+              Icons.event_available_outlined,
+              'ورد القراءة والختمة',
+              () async {
+                final page = await nav.push<int>(
+                  MaterialPageRoute<int>(builder: (_) => const WirdScreen()),
+                );
+                if (page != null && mounted) _goToPage(page);
+              },
+            ),
             _menuTile(
               Icons.bookmarks_outlined,
               'علاماتي المرجعية',
@@ -1188,6 +1207,15 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
             Text(_selectedKey!, textDirection: TextDirection.rtl),
           if (_selectedText != null && _meaningsFuture != null)
             _buildWordMeaning(),
+          if (_wirdHere && _selSurah != null && _selAyah != null)
+            OutlinedButton.icon(
+              onPressed: () => WirdMark.untilAyah(
+                context,
+                _globalAyahFromKey(_selSurah!, _selAyah!),
+              ),
+              icon: const Icon(Icons.done_all),
+              label: const Text('تمت القراءة حتى هنا'),
+            ),
           if (_selSurah != null && _selAyah != null)
             FilledButton.icon(
               onPressed: _showTafsir,
@@ -1202,6 +1230,18 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       ),
     );
   }
+
+  /// الأزرار بتظهر بس في صفحات الورد اللي لسه ما اتسجلتش.
+  Future<void> _refreshWird() async {
+    try {
+      final v = await WirdMark.pageHasWird(_currentPage);
+      if (mounted && v != _wirdHere) setState(() => _wirdHere = v);
+    } catch (e) {
+      debugPrint('refreshWird failed: $e');
+    }
+  }
+
+  Future<void> _finishPage() => WirdMark.finishPage(context, _currentPage);
 
   Widget _buildPageControls() {
     return SafeArea(
@@ -1221,9 +1261,26 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                     },
               icon: const Icon(Icons.chevron_right),
             ),
-            Text(
-              '$_currentPage / ${MushafPageNavigation.totalPages}',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '$_currentPage / ${MushafPageNavigation.totalPages}',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                if (_wirdHere)
+                TextButton.icon(
+                  onPressed: _loading ? null : _finishPage,
+                  icon: const Icon(Icons.check_circle_outline, size: 18),
+                  label: const Text('خلصت الصفحة'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ),
+              ],
             ),
             IconButton.filledTonal(
               tooltip: 'الصفحة السابقة',

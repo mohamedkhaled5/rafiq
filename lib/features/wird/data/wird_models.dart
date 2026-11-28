@@ -1,0 +1,241 @@
+// نماذج الورد: كل خطة (plan) ليها سجل مستقل بيتحفظ في ملف صغير على الموبايل.
+// كلها أرقام وتواريخ. مفيش أي نص قرآن بيتولّد أو بيتغيّر هنا.
+
+const int wirdTotalPages = 604;
+const int wirdTotalAyahs = 6236;
+
+/// نوع الورد. كل نوع ليه هدف وسجل مستقل (مفيش خلط بين القراءة والحفظ...).
+enum WirdKind { read, memorize, review, listen, khatma }
+
+extension WirdKindX on WirdKind {
+  String get label {
+    switch (this) {
+      case WirdKind.read:
+        return 'ورد القراءة';
+      case WirdKind.memorize:
+        return 'ورد الحفظ';
+      case WirdKind.review:
+        return 'ورد المراجعة';
+      case WirdKind.listen:
+        return 'الورد الصوتي';
+      case WirdKind.khatma:
+        return 'ختمة القرآن';
+    }
+  }
+}
+
+/// طريقة تحديد الورد: صفحات، أجزاء، سور وآيات (نطاق).
+enum WirdUnit { pages, juz, range }
+
+class WirdSession {
+  WirdSession({required this.label, required this.amount});
+  String label;
+  int amount;
+
+  Map<String, Object?> toJson() => {'label': label, 'amount': amount};
+  factory WirdSession.fromJson(Map<String, dynamic> j) =>
+      WirdSession(label: j['label'] as String, amount: j['amount'] as int);
+}
+
+/// تذكير. type: 'fixed' (كل يوم في الميعاد) أو 'ifNotDone' (بس لو الورد ما خلصش).
+class WirdReminder {
+  WirdReminder({
+    required this.id,
+    required this.label,
+    required this.hour,
+    required this.minute,
+    this.type = 'fixed',
+    this.enabled = true,
+  });
+  int id;
+  String label;
+  int hour;
+  int minute;
+  String type;
+  bool enabled;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'label': label,
+    'hour': hour,
+    'minute': minute,
+    'type': type,
+    'enabled': enabled,
+  };
+  factory WirdReminder.fromJson(Map<String, dynamic> j) => WirdReminder(
+    id: j['id'] as int,
+    label: j['label'] as String,
+    hour: j['hour'] as int,
+    minute: j['minute'] as int,
+    type: (j['type'] as String?) ?? 'fixed',
+    enabled: (j['enabled'] as bool?) ?? true,
+  );
+}
+
+class WirdPlan {
+  WirdPlan({
+    required this.id,
+    required this.name,
+    required this.kind,
+    required this.unit,
+    required this.amount,
+    required this.createdOn,
+    this.juzAmount,
+    this.rangeStart = 0,
+    this.rangeEnd = 0,
+    this.khatmaDays,
+    this.khatmaStart,
+    this.startPage = 1,
+    List<WirdSession>? sessions,
+    List<WirdReminder>? reminders,
+    this.cursor = 0,
+    this.cursorDay,
+    Map<String, Set<int>>? log,
+    Set<int>? khatmaRead,
+    Map<String, int>? targets,
+  }) : sessions = sessions ?? <WirdSession>[],
+       reminders = reminders ?? <WirdReminder>[],
+       log = log ?? <String, Set<int>>{},
+       khatmaRead = khatmaRead ?? <int>{},
+       targets = targets ?? <String, int>{};
+
+  String id;
+  String name;
+  WirdKind kind;
+  WirdUnit unit;
+
+  /// الهدف اليومي: صفحات (للصفحات والأجزاء والختمة)، أو عدد آيات النطاق.
+  int amount;
+
+  /// لو الوحدة أجزاء: عدد الأجزاء (0.5 أو 1 أو 2...) للعرض بس.
+  double? juzAmount;
+
+  /// نطاق الآيات (رقم الآية العام 1 إلى 6236) للوحدة range.
+  int rangeStart;
+  int rangeEnd;
+
+  int? khatmaDays;
+  String? khatmaStart;
+
+  /// الصفحة اللي الورد بيبدأ منها (للصفحات والأجزاء والختمة). الورد بيمشي
+  /// بالترتيب من هنا في كتل (كل كتلة = الهدف اليومي).
+  int startPage;
+
+  List<WirdSession> sessions;
+  List<WirdReminder> reminders;
+
+  /// آخر آية اتعلّمت "تمت القراءة حتى هنا" (رقم عام)، 0 لو مفيش.
+  int cursor;
+
+  /// اليوم اللي اتحط فيه المؤشر (مهم للنطاق اللي بيتكرر كل يوم).
+  String? cursorDay;
+
+  /// يوم (yyyy-mm-dd) -> الصفحات (أو الآيات للنطاق) اللي اتسجلت فيه.
+  Map<String, Set<int>> log;
+
+  /// كل الصفحات اللي اتسجلت خلاصها في الخطة (للصفحات والأجزاء والختمة).
+  /// بيحدد الكتلة الحالية. (الاسم قديم، بيخدم كل الخطط غير النطاق.)
+  Set<int> khatmaRead;
+
+  /// تاريخ التغيير -> الهدف اليومي من اليوم ده (عشان السجل القديم يفضل صحيح).
+  Map<String, int> targets;
+
+  String createdOn;
+
+  bool get isRange => unit == WirdUnit.range;
+  bool get isKhatma => kind == WirdKind.khatma;
+  String get unitWord => isRange ? 'آية' : 'صفحة';
+
+  /// الهدف اللي كان ساري في يوم معين.
+  int targetFor(String day) {
+    String? best;
+    for (final k in targets.keys) {
+      if (k.compareTo(day) <= 0 && (best == null || k.compareTo(best) > 0)) best = k;
+    }
+    return best == null ? amount : targets[best]!;
+  }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'kind': kind.name,
+    'unit': unit.name,
+    'amount': amount,
+    'juzAmount': juzAmount,
+    'rangeStart': rangeStart,
+    'rangeEnd': rangeEnd,
+    'khatmaDays': khatmaDays,
+    'khatmaStart': khatmaStart,
+    'startPage': startPage,
+    'sessions': [for (final s in sessions) s.toJson()],
+    'reminders': [for (final r in reminders) r.toJson()],
+    'cursor': cursor,
+    'cursorDay': cursorDay,
+    'log': {for (final e in log.entries) e.key: (e.value.toList()..sort())},
+    'khatmaRead': khatmaRead.toList()..sort(),
+    'targets': targets,
+    'createdOn': createdOn,
+  };
+
+  factory WirdPlan.fromJson(Map<String, dynamic> j) {
+    final log = <String, Set<int>>{};
+    final rawLog = j['log'] as Map? ?? const {};
+    for (final e in rawLog.entries) {
+      log[e.key as String] = {for (final p in (e.value as List)) p as int};
+    }
+    final targets = <String, int>{};
+    final rawT = j['targets'] as Map? ?? const {};
+    for (final e in rawT.entries) {
+      targets[e.key as String] = e.value as int;
+    }
+    return WirdPlan(
+      id: j['id'] as String,
+      name: j['name'] as String,
+      kind: WirdKind.values.firstWhere((k) => k.name == j['kind'], orElse: () => WirdKind.read),
+      unit: WirdUnit.values.firstWhere((u) => u.name == j['unit'], orElse: () => WirdUnit.pages),
+      amount: j['amount'] as int,
+      juzAmount: (j['juzAmount'] as num?)?.toDouble(),
+      rangeStart: (j['rangeStart'] as int?) ?? 0,
+      rangeEnd: (j['rangeEnd'] as int?) ?? 0,
+      khatmaDays: j['khatmaDays'] as int?,
+      khatmaStart: j['khatmaStart'] as String?,
+      startPage: (j['startPage'] as int?) ?? 1,
+      sessions: [
+        for (final s in (j['sessions'] as List? ?? const []))
+          WirdSession.fromJson(Map<String, dynamic>.from(s as Map)),
+      ],
+      reminders: [
+        for (final r in (j['reminders'] as List? ?? const []))
+          WirdReminder.fromJson(Map<String, dynamic>.from(r as Map)),
+      ],
+      cursor: (j['cursor'] as int?) ?? 0,
+      cursorDay: j['cursorDay'] as String?,
+      log: log,
+      khatmaRead: {for (final p in (j['khatmaRead'] as List? ?? const [])) p as int},
+      targets: targets,
+      createdOn: (j['createdOn'] as String?) ?? '2000-01-01',
+    );
+  }
+}
+
+class WirdData {
+  WirdData({List<WirdPlan>? plans, this.lastPlanId}) : plans = plans ?? <WirdPlan>[];
+  List<WirdPlan> plans;
+  String? lastPlanId;
+
+  Map<String, Object?> toJson() => {
+    'plans': [for (final p in plans) p.toJson()],
+    'lastPlanId': lastPlanId,
+  };
+
+  factory WirdData.fromJson(Map<String, dynamic> j) => WirdData(
+    plans: [
+      for (final p in (j['plans'] as List? ?? const []))
+        WirdPlan.fromJson(Map<String, dynamic>.from(p as Map)),
+    ],
+    lastPlanId: j['lastPlanId'] as String?,
+  );
+}
+
+/// حالة يوم في سجل خطة.
+enum WirdDayStatus { complete, partial, none, notStarted, future }
