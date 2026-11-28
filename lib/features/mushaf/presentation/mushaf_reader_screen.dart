@@ -5,6 +5,7 @@ import 'package:qvp_flutter/qvp_flutter.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
 import 'package:rafiq/features/search/presentation/mushaf_search_screen.dart';
 import 'package:rafiq/features/mutashabihat/presentation/mutashabihat_screen.dart';
+import 'package:rafiq/features/similar_ayat/presentation/similar_ayat_screen.dart';
 import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
 
 import 'package:rafiq/features/mushaf/domain/page_navigation.dart';
@@ -320,6 +321,14 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   Future<void> _openMutashabihat() async {
     final result = await Navigator.of(context).push<Map<String, dynamic>>(
       MaterialPageRoute(builder: (_) => const MutashabihatScreen()),
+    );
+    if (!mounted || result == null) return;
+    _applySearchResult(result);
+  }
+
+  Future<void> _openSimilarAyat() async {
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(builder: (_) => const SimilarAyatScreen()),
     );
     if (!mounted || result == null) return;
     _applySearchResult(result);
@@ -722,10 +731,26 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         title: const Text('المصحف الشريف'),
         centerTitle: true,
         actions: [
-          IconButton(
-            tooltip: 'المتشابهات (عبارات مكررة)',
-            onPressed: _openMutashabihat,
+          PopupMenuButton<int>(
+            tooltip: 'المتشابهات',
             icon: const Icon(Icons.compare_arrows),
+            onSelected: (value) {
+              if (value == 0) {
+                _openMutashabihat();
+              } else {
+                _openSimilarAyat();
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 0,
+                child: Text('المتشابهات (عبارات مكررة 100%)'),
+              ),
+              PopupMenuItem(
+                value: 1,
+                child: Text('المتشابهات الجزئية (تشابه أقل من 100%)'),
+              ),
+            ],
           ),
           IconButton(
             tooltip: 'البحث في المصحف',

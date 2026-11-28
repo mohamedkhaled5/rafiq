@@ -119,8 +119,9 @@ class OfflineQuranData {
   }
 }
 
-/// Same three calls the exam screens used on the online repository, answered
-/// from the bundled Mushaf data instead.
+/// The exam screens' Quran calls (surahs, one surah, one juz, a range of
+/// surahs, a range of pages), answered from the bundled Mushaf data instead of
+/// the internet.
 class OfflineExamQuran {
   Future<List<Surah>> getSurahs() async => (await OfflineQuranData.load()).surahs;
 
@@ -135,6 +136,34 @@ class OfflineExamQuran {
     final data = await OfflineQuranData.load();
     final list = data.ayahs.where((a) => a.juz == number).toList();
     if (list.isEmpty) throw StateError('الجزء $number غير موجود في بيانات المصحف.');
+    return list;
+  }
+
+  /// كل آيات المصحف بالترتيب. تُستخدم لحساب عدد الآيات في النطاق قبل الإنشاء.
+  Future<List<QuranAyah>> getAyahs() async => (await OfflineQuranData.load()).ayahs;
+
+  /// من أول سورة إلى آخر سورة (شاملة الطرفين)، بالترتيب.
+  Future<List<QuranAyah>> getSurahRange(int fromSurah, int toSurah) async {
+    final data = await OfflineQuranData.load();
+    final first = fromSurah <= toSurah ? fromSurah : toSurah;
+    final last = fromSurah <= toSurah ? toSurah : fromSurah;
+    final list = data.ayahs
+        .where((a) => a.surahNumber >= first && a.surahNumber <= last)
+        .toList();
+    if (list.isEmpty) throw StateError('نطاق السور غير موجود في بيانات المصحف.');
+    return list;
+  }
+
+  /// آيات الصفحات من صفحة إلى صفحة. الصفحة هنا هي صفحة بداية الآية (نفس
+  /// ترقيم المصحف الذي يعرضه التطبيق، 1 إلى 604).
+  Future<List<QuranAyah>> getPageRange(int fromPage, int toPage) async {
+    final data = await OfflineQuranData.load();
+    final first = fromPage <= toPage ? fromPage : toPage;
+    final last = fromPage <= toPage ? toPage : fromPage;
+    final list = data.ayahs
+        .where((a) => a.page >= first && a.page <= last)
+        .toList();
+    if (list.isEmpty) throw StateError('نطاق الصفحات غير موجود في بيانات المصحف.');
     return list;
   }
 }

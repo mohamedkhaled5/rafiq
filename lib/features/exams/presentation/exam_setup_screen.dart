@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
@@ -25,8 +26,16 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
   final _title = TextEditingController(text: 'اختبار تسميع القرآن');
   final _count = TextEditingController(text: '5');
   final _manualRanges = <_ManualRange>[];
-  int _scopeType = 0; // 0 juz, 1 surah
-  int _scopeNumber = 1;
+  int _scopeType = 0; // 0 جزء، 1 سور، 2 صفحات
+  int _scopeNumber = 1; // رقم الجزء
+  int _fromSurah = 1;
+  int _toSurah = 1;
+  final _fromPage = TextEditingController(text: '1');
+  final _toPage = TextEditingController(text: '604');
+  // صفحة -> اسم السورة التي تبدأ فيها، وعدد آيات كل صفحة (لعرض ملخص النطاق).
+  Map<int, String> _pageSurah = const {};
+  Map<int, int> _pageCount = const {};
+  String? _progress;
   final _lines = TextEditingController(text: '10');
   final _models = TextEditingController(text: '1');
   final Set<ExamQuestionType> _types = {ExamQuestionType.fromTo};
@@ -45,8 +54,22 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
 
   Future<void> _loadSurahs() async {
     try {
-      final result = await ref.read(examQuranRepositoryProvider).getSurahs();
-      if (mounted) setState(() => _surahs = result);
+      final repository = ref.read(examQuranRepositoryProvider);
+      final result = await repository.getSurahs();
+      final ayahs = await repository.getAyahs();
+      final pageSurah = <int, String>{};
+      final pageCount = <int, int>{};
+      for (final a in ayahs) {
+        pageSurah.putIfAbsent(a.page, () => a.surahName);
+        pageCount[a.page] = (pageCount[a.page] ?? 0) + 1;
+      }
+      if (mounted) {
+        setState(() {
+          _surahs = result;
+          _pageSurah = pageSurah;
+          _pageCount = pageCount;
+        });
+      }
     } catch (e) {
       if (mounted) _message('تعذر تحميل قائمة السور: $e');
     }
@@ -56,6 +79,8 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
   void dispose() {
     _title.dispose();
     _count.dispose();
+    _fromPage.dispose();
+    _toPage.dispose();
     _lines.dispose();
     _models.dispose();
     super.dispose();
@@ -79,12 +104,25 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
       return all;
     }
     if (_scopeType == 0) return repository.getJuz(_scopeNumber);
-    return repository.getSurah(_scopeNumber);
+    if (_scopeType == 1) {
+      return _fromSurah == _toSurah
+          ? repository.getSurah(_fromSurah)
+          : repository.getSurahRange(_fromSurah, _toSurah);
+    }
+    final from = int.tryParse(_fromPage.text.trim()) ?? 0;
+    final to = int.tryParse(_toPage.text.trim()) ?? 0;
+    if (from < 1 || to > 604 || from > to) {
+      throw StateError('نطاق الصفحات غير صحيح: من 1 إلى 604، وصفحة البداية قبل صفحة النهاية.');
+    }
+    return repository.getPageRange(from, to);
   }
 
   Future<void> _create() async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _progress = null;
+    });
     try {
       final questions = <ExamQuestion>[];
       final extraModels = <List<ExamQuestion>>[];
@@ -122,7 +160,15 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
         final targetLines = int.tryParse(_lines.text.trim()) ?? 0;
         if (targetLines < 1) throw StateError('اكتب عدد أسطر صحيح (مثلا 10).');
         // Real printed line positions come from the QVP page files, cached locally.
-        final lineTable = await MushafLineLoader(ref.read(databaseProvider)).loadForRange(range);
+        final lineTable = await MushafLineLoader(ref.read(databaseProvider)).loadForRange(
+          range,
+          onProgress: (done, total) {
+            if (!mounted) return;
+            if (done != total && done % 5 != 0) return;
+            setState(() => _progress = 'تجهيز أسطر المصحف: $done/$total');
+          },
+        );
+        if (mounted) setState(() => _progress = null);
         final result = TypedExamBuilder().build(
           range: range,
           surahs: _surahs,
@@ -201,12 +247,59 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
   }
 
   String _scopeLabel() {
-    if (_scopeType != 0) return _surahName(_scopeNumber);
+    if (_scopeType == 1) {
+      if (_fromSurah == _toSurah) return _surahName(_fromSurah);
+      return 'من سورة ${_surahName(_fromSurah)} إلى سورة ${_surahName(_toSurah)}';
+    }
+    if (_scopeType == 2) {
+      final from = int.tryParse(_fromPage.text.trim());
+      final to = int.tryParse(_toPage.text.trim());
+      if (from == null || to == null) return 'نطاق صفحات';
+      return from == to ? 'صفحة $from' : 'من صفحة $from إلى صفحة $to';
+    }
     if (!_cumulative) return 'الجزء $_scopeNumber';
     return _direction == 0
         ? 'تراكمي: من الجزء 1 إلى الجزء $_scopeNumber'
         : 'تراكمي: من الجزء $_scopeNumber إلى الجزء 30';
   }
+
+  String _surahRangeHint() {
+    final first = _fromSurah <= _toSurah ? _fromSurah : _toSurah;
+    final last = _fromSurah <= _toSurah ? _toSurah : _fromSurah;
+    var count = 0;
+    for (final s in _surahs) {
+      if (s.number >= first && s.number <= last) count += s.numberOfAyahs;
+    }
+    if (first == last) return '$count آية';
+    return '$count آية في ${last - first + 1} سورة';
+  }
+
+  String _pageRangeHint() {
+    final from = int.tryParse(_fromPage.text.trim());
+    final to = int.tryParse(_toPage.text.trim());
+    if (from == null || to == null) return 'اكتب رقم الصفحة.';
+    if (from < 1 || to > 604 || from > to) {
+      return 'أرقام الصفحات من 1 إلى 604، وصفحة البداية قبل صفحة النهاية.';
+    }
+    var count = 0;
+    for (var p = from; p <= to; p++) {
+      count += _pageCount[p] ?? 0;
+    }
+    final first = _pageSurah[from];
+    final last = _pageSurah[to];
+    final where = first == null || last == null
+        ? ''
+        : (first == last ? ' في سورة $first' : ' من سورة $first إلى سورة $last');
+    return '$count آية$where';
+  }
+
+  Widget _pageField(TextEditingController controller, String label) => TextField(
+        controller: controller,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        decoration: InputDecoration(labelText: label),
+        onChanged: (_) => setState(() {}),
+      );
 
   String _surahName(int number) {
     final matches = _surahs.where((s) => s.number == number);
@@ -228,23 +321,75 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
             SegmentedButton<int>(
               segments: const [
                 ButtonSegment(value: 0, label: Text('جزء')),
-                ButtonSegment(value: 1, label: Text('سورة')),
+                ButtonSegment(value: 1, label: Text('سور')),
+                ButtonSegment(value: 2, label: Text('صفحات')),
               ],
               selected: {_scopeType},
               onSelectionChanged: (v) => setState(() {
                 _scopeType = v.first;
                 _scopeNumber = 1;
                 if (_scopeType != 0) _cumulative = false;
+                if (_scopeType == 1) {
+                  _fromSurah = 1;
+                  _toSurah = 1;
+                }
               }),
             ),
-            DropdownButtonFormField<int>(
-              value: _scopeNumber,
-              decoration: InputDecoration(labelText: _scopeType == 0 ? 'الجزء' : 'السورة'),
-              items: _scopeType == 0
-                  ? List.generate(30, (i) => DropdownMenuItem(value: i + 1, child: Text('الجزء ${i + 1}')))
-                  : surahItems,
-              onChanged: (v) => setState(() => _scopeNumber = v ?? 1),
-            ),
+            if (_scopeType == 0)
+              DropdownButtonFormField<int>(
+                value: _scopeNumber,
+                decoration: const InputDecoration(labelText: 'الجزء'),
+                items: List.generate(30, (i) => DropdownMenuItem(value: i + 1, child: Text('الجزء ${i + 1}'))),
+                onChanged: (v) => setState(() => _scopeNumber = v ?? 1),
+              ),
+            if (_scopeType == 1) ...[
+              if (_surahs.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Text('جارٍ تحميل قائمة السور...'),
+                )
+              else ...[
+                Row(children: [
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      value: _fromSurah,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'من سورة'),
+                      items: surahItems,
+                      onChanged: (v) => setState(() {
+                        _fromSurah = v ?? 1;
+                        if (_toSurah < _fromSurah) _toSurah = _fromSurah;
+                      }),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      value: _toSurah,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'إلى سورة'),
+                      items: surahItems,
+                      onChanged: (v) => setState(() => _toSurah = v ?? _fromSurah),
+                    ),
+                  ),
+                ]),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text(_surahRangeHint(), style: Theme.of(context).textTheme.bodySmall),
+                ),
+              ],
+            ],
+            if (_scopeType == 2) ...[
+              Row(children: [
+                Expanded(child: _pageField(_fromPage, 'من صفحة')),
+                const SizedBox(width: 8),
+                Expanded(child: _pageField(_toPage, 'إلى صفحة')),
+              ]),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text(_pageRangeHint(), style: Theme.of(context).textTheme.bodySmall),
+              ),
+            ],
             if (_scopeType == 0) ...[
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -322,7 +467,7 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
           FilledButton.icon(
             onPressed: _busy ? null : _create,
             icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.auto_awesome),
-            label: Text(_busy ? 'جارٍ إنشاء الاختبار...' : 'إنشاء ومعاينة الاختبار'),
+            label: Text(_busy ? (_progress ?? 'جارٍ إنشاء الاختبار...') : 'إنشاء ومعاينة الاختبار'),
           ),
         ],
       ),

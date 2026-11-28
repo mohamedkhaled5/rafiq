@@ -34,7 +34,10 @@ class MushafLineLoader {
 
   static String _file(int page) => page.toString().padLeft(3, '0');
 
-  Future<AyahLineTable> loadForRange(List<QuranAyah> range) async {
+  Future<AyahLineTable> loadForRange(
+    List<QuranAyah> range, {
+    void Function(int done, int total)? onProgress,
+  }) async {
     if (range.isEmpty) throw ArgumentError('نطاق القرآن فارغ.');
     final sorted = [...range]..sort((a, b) => a.number.compareTo(b.number));
     final engine = QvpEngine.open();
@@ -57,17 +60,26 @@ class MushafLineLoader {
       }
       // The last ayah can continue on the next page.
       final to = lastPage + 1 > 604 ? 604 : lastPage + 1;
-      await _ensurePages(engine, firstPage, to);
+      await _ensurePages(engine, firstPage, to, onProgress);
       return await _buildTable(firstPage, to);
     } finally {
       engine.dispose();
     }
   }
 
-  Future<void> _ensurePages(QvpEngine engine, int firstPage, int lastPage) async {
+  Future<void> _ensurePages(
+    QvpEngine engine,
+    int firstPage,
+    int lastPage,
+    void Function(int done, int total)? onProgress,
+  ) async {
     final cached = await _db.getCachedPageLineCounts(firstPage, lastPage);
-    for (var p = firstPage; p <= lastPage; p++) {
-      if (cached.containsKey(p)) continue;
+    final missing = [
+      for (var p = firstPage; p <= lastPage; p++)
+        if (!cached.containsKey(p)) p,
+    ];
+    for (var i = 0; i < missing.length; i++) {
+      final p = missing[i];
       final data = await rootBundle.load('assets/mushaf/pages/${_file(p)}.qvp');
       final page = engine.loadPage(data.buffer.asUint8List(
         data.offsetInBytes,
@@ -111,6 +123,7 @@ class MushafLineLoader {
       } finally {
         page.dispose();
       }
+      onProgress?.call(i + 1, missing.length);
     }
   }
 

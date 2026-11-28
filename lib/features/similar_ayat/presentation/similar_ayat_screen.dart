@@ -1,0 +1,429 @@
+// شاشة المتشابهات الجزئية: تقارن الآيات ببعضها وتبين نسبة التشابه والفرق،
+// من غير ما تغيّر أي نص. المحرك القديم (العبارات المكررة 100%) شغال زي ما هو
+// في شاشة تانية ومحرك تاني.
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:qvp_flutter/qvp_flutter.dart';
+import 'package:rafiq/features/quran/data/offline_quran_data.dart';
+import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
+import 'package:rafiq/features/search/data/mushaf_search_index.dart';
+import 'package:rafiq/features/similar_ayat/domain/similar_ayat_engine.dart';
+import 'package:rafiq/features/similar_ayat/domain/similar_ayat_models.dart';
+
+class SimilarAyatScreen extends ConsumerStatefulWidget {
+  const SimilarAyatScreen({super.key});
+
+  @override
+  ConsumerState<SimilarAyatScreen> createState() => _SimilarAyatScreenState();
+}
+
+class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
+  final _fromCtl = TextEditingController(text: '1');
+  final _toCtl = TextEditingController(text: '114');
+  final _sharedCtl = TextEditingController(text: '4');
+
+  int _scope = 0; // 0 كل القرآن، 1 سور، 2 أجزاء، 3 صفحات
+  int _minScore = 70;
+  bool _includeExact = false;
+  bool _busy = false;
+  String? _error;
+  SimilarAyatResult? _result;
+  int _usedScore = 70;
+  int _usedShared = 4;
+
+  static const _scopeNames = ['كل القرآن', 'سور', 'أجزاء', 'صفحات'];
+  static const _scopeMax = [0, 114, 30, 604];
+
+  @override
+  void dispose() {
+    _fromCtl.dispose();
+    _toCtl.dispose();
+    _sharedCtl.dispose();
+    super.dispose();
+  }
+
+  Future<(int, int)> _juzPages(int from, int to) async {
+    final engine = QvpEngine.open();
+    QvpAtlas? atlas;
+    try {
+      final data = await rootBundle.load('assets/mushaf/pages/atlas.qva');
+      atlas = engine.loadAtlas(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
+      final first = atlas.pagesOfJuz(from);
+      final last = atlas.pagesOfJuz(to);
+      if (first == null || last == null) {
+        throw StateError('تعذر تحديد صفحات الجزء.');
+      }
+      return (first.first, last.last);
+    } finally {
+      atlas?.dispose();
+      engine.dispose();
+    }
+  }
+
+  /// يحضّر آيات النطاق من كلمات المصحف المحفوظة في التطبيق (بدون إنترنت).
+  Future<List<SimilarAyah>> _loadAyahs(int from, int to) async {
+    final index = await MushafSearchIndex.load();
+    var firstPage = 1;
+    var lastPage = 604;
+    var firstSurah = 1;
+    var lastSurah = 114;
+    if (_scope == 1) {
+      firstSurah = from;
+      lastSurah = to;
+    } else if (_scope == 2) {
+      final pages = await _juzPages(from, to);
+      firstPage = pages.$1;
+      lastPage = pages.$2;
+    } else if (_scope == 3) {
+      firstPage = from;
+      lastPage = to;
+    }
+
+    final byAyah = <int, List<MushafSearchHit>>{};
+    for (final hit in index.allWords) {
+      if (hit.surah < firstSurah || hit.surah > lastSurah) continue;
+      if (hit.page < firstPage || hit.page > lastPage) continue;
+      (byAyah[hit.surah * 1000 + hit.ayah] ??= <MushafSearchHit>[]).add(hit);
+    }
+
+    final ayahs = <SimilarAyah>[];
+    for (final entry in byAyah.entries) {
+      final words = [...entry.value]
+        ..sort((a, b) => a.wordNumber.compareTo(b.wordNumber));
+      // كلمات الآية كما هي في المصحف (للعرض فقط)، ومفاتيح المقارنة بدون تشكيل.
+      final parts = words.first.text.split(' ');
+      final shown = <String>[];
+      final keys = <String>[];
+      for (final w in words) {
+        final at = w.wordNumber - 1;
+        shown.add(at >= 0 && at < parts.length ? parts[at] : w.word);
+        keys.add(w.normalizedWord.isEmpty ? w.word : w.normalizedWord);
+      }
+      ayahs.add(
+        SimilarAyah(
+          surah: words.first.surah,
+          ayah: words.first.ayah,
+          page: words.first.page,
+          keys: keys,
+          shown: shown,
+        ),
+      );
+    }
+    return ayahs;
+  }
+
+  Future<void> _run() async {
+    final shared = int.tryParse(_sharedCtl.text.trim());
+    if (shared == null || shared < 2 || shared > 50) {
+      setState(() => _error = 'أقل عدد كلمات مشتركة لازم يكون من 2 إلى 50.');
+      return;
+    }
+    var from = 1;
+    var to = 1;
+    if (_scope != 0) {
+      final f = int.tryParse(_fromCtl.text.trim());
+      final t = int.tryParse(_toCtl.text.trim());
+      final max = _scopeMax[_scope];
+      if (f == null || t == null || f < 1 || t > max || f > t) {
+        setState(() => _error = 'النطاق غير صحيح. الأرقام من 1 إلى $max والبداية قبل النهاية.');
+        return;
+      }
+      from = f;
+      to = t;
+    }
+
+    setState(() {
+      _busy = true;
+      _error = null;
+      _result = null;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    try {
+      final ayahs = await _loadAyahs(from, to);
+      final result = const SimilarAyatEngine().find(
+        ayahs,
+        minScore: _minScore / 100,
+        minShared: shared,
+        includeExact: _includeExact,
+      );
+      if (!mounted) return;
+      setState(() {
+        _result = result;
+        _usedScore = _minScore;
+        _usedShared = shared;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = 'تعذر البحث: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// يفتح الآية في المصحف (نفس نتيجة شاشة البحث).
+  void _open(SimilarAyah ayah) {
+    Navigator.pop(context, <String, dynamic>{
+      'page': ayah.page,
+      'key': '${ayah.surah}:${ayah.ayah}:1',
+      'len': ayah.wordCount,
+    });
+  }
+
+  String _surahName(List<Surah> surahs, int number) {
+    for (final s in surahs) {
+      if (s.number == number) return s.name;
+    }
+    return '$number';
+  }
+
+  Widget _numField(TextEditingController controller, String label) => Expanded(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: TextField(
+        controller: controller,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+          isDense: true,
+        ),
+      ),
+    ),
+  );
+
+  TextStyle? _markStyle(WordMark mark) {
+    switch (mark) {
+      case WordMark.changed:
+        return const TextStyle(
+          backgroundColor: Color(0xFFFFE082),
+          color: Colors.black87,
+          fontWeight: FontWeight.bold,
+        );
+      case WordMark.extra:
+        return const TextStyle(
+          backgroundColor: Color(0xFFFFCDD2),
+          color: Colors.black87,
+        );
+      case WordMark.same:
+        return null;
+    }
+  }
+
+  Widget _ayahBlock(SimilarAyah ayah, List<WordMark> marks, List<Surah> surahs) {
+    return InkWell(
+      onTap: () => _open(ayah),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'سورة ${_surahName(surahs, ayah.surah)} • الآية ${ayah.ayah} • صفحة ${ayah.page}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 4),
+          RichText(
+            textDirection: TextDirection.rtl,
+            text: TextSpan(
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurface,
+                fontSize: 20,
+                height: 1.9,
+              ),
+              children: [
+                for (var i = 0; i < ayah.shown.length; i++) ...[
+                  if (i > 0) const TextSpan(text: ' '),
+                  TextSpan(
+                    text: ayah.shown[i],
+                    style: _markStyle(
+                      i < marks.length ? marks[i] : WordMark.same,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pairCard(SimilarPair pair, List<Surah> surahs) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '${pair.percent}%',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                Text('${pair.sharedWords} كلمة مشتركة', style: small),
+                if (pair.sameWordsReordered)
+                  Text('نفس الكلمات بترتيب مختلف', style: small),
+                if (pair.repeats > 1) Text('ظهرت ${pair.repeats} مرة', style: small),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _ayahBlock(pair.a, pair.aMarks, surahs),
+            const Divider(height: 22),
+            _ayahBlock(pair.b, pair.bMarks, surahs),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final surahs = ref.watch(examSurahsProvider).value ?? const <Surah>[];
+    final result = _result;
+    return Scaffold(
+      appBar: AppBar(title: const Text('المتشابهات الجزئية'), centerTitle: true),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _scope,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'النطاق',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: [
+                          for (var i = 0; i < _scopeNames.length; i++)
+                            DropdownMenuItem(value: i, child: Text(_scopeNames[i])),
+                        ],
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setState(() {
+                            _scope = v;
+                            _fromCtl.text = '1';
+                            _toCtl.text = v == 0 ? '1' : '${_scopeMax[v]}';
+                          });
+                        },
+                      ),
+                    ),
+                    if (_scope != 0) ...[
+                      _numField(_fromCtl, 'من'),
+                      _numField(_toCtl, 'إلى'),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _minScore,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'أقل نسبة تشابه',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 100, child: Text('100%')),
+                          DropdownMenuItem(value: 90, child: Text('90%')),
+                          DropdownMenuItem(value: 80, child: Text('80%')),
+                          DropdownMenuItem(value: 70, child: Text('70%')),
+                          DropdownMenuItem(value: 60, child: Text('60%')),
+                        ],
+                        onChanged: (v) => setState(() => _minScore = v ?? 70),
+                      ),
+                    ),
+                    _numField(_sharedCtl, 'أقل كلمات مشتركة'),
+                  ],
+                ),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  value: _includeExact,
+                  onChanged: (v) => setState(() => _includeExact = v),
+                  title: const Text('إظهار المطابق تمامًا كمان'),
+                  subtitle: const Text('مقفول: بيعرض التشابه الجزئي بس. مفتوح: بيعرض اللي نفس الكلمات بنفس الترتيب كمان.'),
+                ),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _busy ? null : _run,
+                    icon: const Icon(Icons.compare_arrows),
+                    label: const Text('ابحث عن المتشابهات'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_busy)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  LinearProgressIndicator(),
+                  SizedBox(height: 8),
+                  Text('جارٍ المقارنة (كل القرآن أول مرة بياخد ثواني)...'),
+                ],
+              ),
+            ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(_error!, textAlign: TextAlign.center),
+            ),
+          if (result != null && !_busy)
+            Expanded(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          result.pairs.isEmpty
+                              ? 'مفيش أزواج بالدرجة دي. جرّب تنزّل النسبة أو تقلّل الكلمات المشتركة.'
+                              : (result.pairs.length >= 300
+                                    ? 'أول 300 زوج (أقل نسبة $_usedScore%، وأقل $_usedShared كلمة مشتركة).'
+                                    : '${result.pairs.length} زوج (أقل نسبة $_usedScore%، وأقل $_usedShared كلمة مشتركة).'),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'الأصفر: كلمة مختلفة. الأحمر: كلمة زيادة أو ناقصة. دوس على الآية تفتحها في المصحف.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+                      itemCount: result.pairs.length,
+                      itemBuilder: (context, i) =>
+                          _pairCard(result.pairs[i], surahs),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
