@@ -6,6 +6,8 @@ import 'package:rafiq/core/providers/core_providers.dart';
 import 'package:rafiq/features/search/presentation/mushaf_search_screen.dart';
 import 'package:rafiq/features/mutashabihat/presentation/mutashabihat_screen.dart';
 import 'package:rafiq/features/similar_ayat/presentation/similar_ayat_screen.dart';
+import 'package:rafiq/features/sources/presentation/sources_screen.dart';
+import 'package:rafiq/features/word_meanings/data/word_meanings_repository.dart';
 import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
 
 import 'package:rafiq/features/mushaf/domain/page_navigation.dart';
@@ -46,6 +48,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   bool _loading = true;
   String? _error;
   String? _selectedText;
+  Future<WordMeanings>? _meaningsFuture;
   QvpWordInfo? _selectedWord;
   String? _selectedKey;
   int? _selSurah;
@@ -254,6 +257,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   void _selectWord(QvpWordInfo word) {
     setState(() {
       _selectedWord = word;
+      _meaningsFuture = WordMeaningsRepository.lookup(
+        word.surah,
+        word.ayah,
+        int.tryParse('${word.word}') ?? 0,
+      );
       _selectedText = word.text;
       _selSurah = word.surah;
       _selAyah = word.ayah;
@@ -791,6 +799,13 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               'المتشابهات الجزئية (تشابه أقل من 100%)',
               _openSimilarAyat,
             ),
+            _menuTile(
+              Icons.info_outline,
+              'المصادر',
+              () => nav.push(
+                MaterialPageRoute<void>(builder: (_) => const SourcesScreen()),
+              ),
+            ),
             _menuSection('الصفحة'),
             _menuTile(
               Icons.bookmarks_outlined,
@@ -999,6 +1014,139 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     );
   }
 
+  /// معنى الكلمة تحتها: السراج، وإلا التبيان، وإلا تذكرة الأريب، وإلا كلمات
+  /// القرآن، وإلا رسالة إن مفيش معنى في مصادرنا.
+  Widget _buildWordMeaning() {
+    final small = Theme.of(context).textTheme.bodySmall;
+    return FutureBuilder<WordMeanings>(
+      future: _meaningsFuture,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 6),
+            child: SizedBox(
+              height: 2,
+              width: 80,
+              child: LinearProgressIndicator(),
+            ),
+          );
+        }
+        if (snap.hasError || snap.data == null) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text('تعذر تحميل معنى الكلمة.', style: small),
+          );
+        }
+        final meanings = snap.data!;
+        final first = meanings.firstBook;
+        if (first == null) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(
+              'مفيش معنى للكلمة دي في مصادرنا.',
+              textDirection: TextDirection.rtl,
+              style: small,
+            ),
+          );
+        }
+        final shown = meanings.forBook(first);
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 110),
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      for (final e in shown)
+                        Text(
+                          e.isPhrase ? '${e.phrase}: ${e.meaning}' : e.meaning,
+                          textAlign: TextAlign.center,
+                          textDirection: TextDirection.rtl,
+                          style: const TextStyle(fontSize: 18, height: 1.6),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              Text('من: ${meanings.bookNames[first][0]}', style: small),
+              TextButton.icon(
+                onPressed: () => _showAllMeanings(meanings),
+                icon: const Icon(Icons.library_books_outlined),
+                label: Text(
+                  meanings.booksWithMeaning > 1
+                      ? 'كل المعاني (${meanings.booksWithMeaning} كتب)'
+                      : 'المعنى في كل الكتب',
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showAllMeanings(WordMeanings meanings) {
+    final word = _selectedText ?? '';
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.6,
+        maxChildSize: 0.95,
+        builder: (ctx, controller) => ListView(
+          controller: controller,
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(
+              'معاني: $word',
+              textDirection: TextDirection.rtl,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            for (var b = 0; b < meanings.bookNames.length; b++) ...[
+              const Divider(height: 24),
+              Text(
+                meanings.bookNames[b][0],
+                textDirection: TextDirection.rtl,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Text(
+                meanings.bookNames[b][1],
+                textDirection: TextDirection.rtl,
+                style: Theme.of(ctx).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 4),
+              if (meanings.forBook(b).isEmpty)
+                Text(
+                  'مفيش معنى للكلمة دي في الكتاب ده.',
+                  textDirection: TextDirection.rtl,
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                )
+              else
+                for (final e in meanings.forBook(b))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      e.isPhrase ? '${e.phrase}: ${e.meaning}' : e.meaning,
+                      textDirection: TextDirection.rtl,
+                      style: const TextStyle(fontSize: 18, height: 1.7),
+                    ),
+                  ),
+            ],
+            const Divider(height: 24),
+            Text(
+              'المصدر: الموسوعة القرآنية quranpedia.net (إصدار 2026-11-21).',
+              textDirection: TextDirection.rtl,
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildSelectionInfo() {
     if (_selectedText == null && _selectedKey == null) {
       return const SizedBox.shrink();
@@ -1018,6 +1166,8 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
             ),
           if (_selectedKey != null)
             Text(_selectedKey!, textDirection: TextDirection.rtl),
+          if (_selectedText != null && _meaningsFuture != null)
+            _buildWordMeaning(),
           if (_selSurah != null && _selAyah != null)
             FilledButton.icon(
               onPressed: _showTafsir,
