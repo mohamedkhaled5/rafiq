@@ -1019,8 +1019,12 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
           if (_selectedKey != null)
             Text(_selectedKey!, textDirection: TextDirection.rtl),
           if (_selSurah != null && _selAyah != null)
-            TextButton.icon(
+            FilledButton.icon(
               onPressed: _showTafsir,
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.tertiary,
+                foregroundColor: Theme.of(context).colorScheme.onTertiary,
+              ),
               icon: const Icon(Icons.menu_book_outlined),
               label: const Text('تفسير الآية كاملة'),
             ),
