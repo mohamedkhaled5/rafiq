@@ -724,78 +724,104 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     super.dispose();
   }
 
+  /// يقفل الشريط الجانبي وبعدين ينفّذ الأمر (null يعني الزرار معطّل).
+  Widget _menuTile(IconData icon, String title, VoidCallback? action) {
+    return ListTile(
+      leading: Icon(icon),
+      title: Text(title),
+      enabled: action != null,
+      onTap: action == null
+          ? null
+          : () {
+              Navigator.of(context).pop();
+              action();
+            },
+    );
+  }
+
+  Widget _menuSection(String title) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+    child: Text(title, style: Theme.of(context).textTheme.labelLarge),
+  );
+
+  Widget _buildSideMenu() {
+    final nav = Navigator.of(context);
+    return Drawer(
+      child: SafeArea(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Text(
+                'رفيق',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+              ),
+            ),
+            const Divider(),
+            _menuTile(Icons.search, 'البحث في المصحف', _openSearch),
+            _menuTile(
+              Icons.list_alt,
+              'الفهرس (سور، أجزاء، أحزاب، منازل، ركوع)',
+              () => nav.pushNamed('/index'),
+            ),
+            _menuTile(
+              Icons.headphones_outlined,
+              'تلاوة السور كاملة',
+              () => nav.pushNamed('/surah-player'),
+            ),
+            _menuTile(
+              Icons.quiz_outlined,
+              'اختبارات القرآن',
+              () => nav.pushNamed('/exams'),
+            ),
+            _menuTile(
+              Icons.download_for_offline_outlined,
+              'التحميلات (تفاسير وتلاوات بدون نت)',
+              () => nav.pushNamed('/downloads'),
+            ),
+            _menuSection('المتشابهات'),
+            _menuTile(
+              Icons.compare_arrows,
+              'المتشابهات (عبارات مكررة 100%)',
+              _openMutashabihat,
+            ),
+            _menuTile(
+              Icons.compare_arrows,
+              'المتشابهات الجزئية (تشابه أقل من 100%)',
+              _openSimilarAyat,
+            ),
+            _menuSection('الصفحة'),
+            _menuTile(
+              Icons.bookmarks_outlined,
+              'علاماتي المرجعية',
+              _bookmarkBusy ? null : _showBookmarks,
+            ),
+            _menuTile(
+              Icons.bookmark_add_outlined,
+              'حفظ الصفحة أو موضع الكلمة',
+              _page == null || _bookmarkBusy ? null : _saveCurrentBookmark,
+            ),
+            _menuTile(
+              Icons.fit_screen,
+              'ملاءمة الصفحة',
+              _page == null ? null : _fitPage,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('المصحف الشريف'),
         centerTitle: true,
-        actions: [
-          PopupMenuButton<int>(
-            tooltip: 'المتشابهات',
-            icon: const Icon(Icons.compare_arrows),
-            onSelected: (value) {
-              if (value == 0) {
-                _openMutashabihat();
-              } else {
-                _openSimilarAyat();
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: 0,
-                child: Text('المتشابهات (عبارات مكررة 100%)'),
-              ),
-              PopupMenuItem(
-                value: 1,
-                child: Text('المتشابهات الجزئية (تشابه أقل من 100%)'),
-              ),
-            ],
-          ),
-          IconButton(
-            tooltip: 'البحث في المصحف',
-            onPressed: _openSearch,
-            icon: const Icon(Icons.search),
-          ),
-          IconButton(
-            tooltip: 'اختبارات القرآن',
-            onPressed: () => Navigator.of(context).pushNamed('/exams'),
-            icon: const Icon(Icons.quiz_outlined),
-          ),
-          IconButton(
-            tooltip: 'تلاوة السور كاملة',
-            onPressed: () => Navigator.of(context).pushNamed('/surah-player'),
-            icon: const Icon(Icons.headphones_outlined),
-          ),
-          IconButton(
-            tooltip: 'التحميلات (تفاسير وتلاوات بدون نت)',
-            onPressed: () => Navigator.of(context).pushNamed('/downloads'),
-            icon: const Icon(Icons.download_for_offline_outlined),
-          ),
-          IconButton(
-            tooltip: 'الفهرس (سور، أجزاء، أحزاب، منازل، ركوع)',
-            onPressed: () => Navigator.of(context).pushNamed('/index'),
-            icon: const Icon(Icons.list_alt),
-          ),
-          IconButton(
-            tooltip: 'علاماتي المرجعية',
-            onPressed: _bookmarkBusy ? null : _showBookmarks,
-            icon: const Icon(Icons.bookmarks_outlined),
-          ),
-          IconButton(
-            tooltip: 'حفظ الصفحة أو موضع الكلمة',
-            onPressed: _page == null || _bookmarkBusy
-                ? null
-                : _saveCurrentBookmark,
-            icon: const Icon(Icons.bookmark_add_outlined),
-          ),
-          IconButton(
-            tooltip: 'ملاءمة الصفحة',
-            onPressed: _page == null ? null : _fitPage,
-            icon: const Icon(Icons.fit_screen),
-          ),
-        ],
+        // أيقونة القائمة (☰) بتظهر لوحدها في الأبّ بار وتفتح الشريط الجانبي.
       ),
+      drawer: _buildSideMenu(),
       body: Column(
         children: [
           Expanded(child: _buildReader()),
