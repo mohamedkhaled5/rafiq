@@ -10,6 +10,7 @@ import 'package:rafiq/features/sources/presentation/sources_screen.dart';
 import 'package:rafiq/features/word_meanings/data/word_meanings_repository.dart';
 import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
 
+import 'package:rafiq/features/mushaf/data/last_read_store.dart';
 import 'package:rafiq/features/mushaf/domain/page_navigation.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
@@ -19,10 +20,14 @@ class MushafReaderScreen extends ConsumerStatefulWidget {
   const MushafReaderScreen({
     super.key,
     this.initialPage = 1,
+    this.resumeLast = false,
     this.initialSurahNumber,
   });
 
   final int initialPage;
+
+  /// لما تبقى true (الشاشة الرئيسية بس) بيفتح على آخر صفحة كنت واقف عندها.
+  final bool resumeLast;
   final int? initialSurahNumber;
 
   @override
@@ -110,7 +115,21 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         _currentPage = MushafPageNavigation.validate(surahPage);
       }
 
+      int? resumedFrom;
+      if (widget.resumeLast && surahNumber == null) {
+        final saved = await LastReadStore.load();
+        if (saved != null && saved != _currentPage) {
+          _currentPage = MushafPageNavigation.validate(saved);
+          resumedFrom = _currentPage;
+        }
+      }
+
       await _loadPage(_currentPage);
+      if (resumedFrom != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('كمّلت من آخر صفحة وقفت عندها: $resumedFrom')),
+        );
+      }
     } catch (error, stack) {
       debugPrint('Mushaf initialization failed: $error\n$stack');
       if (mounted) {
@@ -187,6 +206,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         _loading = false;
         _error = null;
       });
+      LastReadStore.save(target);
 
       newPage = null;
       if (_audioSurah != null &&

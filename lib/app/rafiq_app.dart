@@ -17,7 +17,7 @@ class RafiqApp extends StatelessWidget {
       useMaterial3: true,
       colorSchemeSeed: const Color(0xFF28745B),
     ),
-    home: const MushafReaderScreen(initialPage: 1),
+    home: const MushafReaderScreen(initialPage: 1, resumeLast: true),
     routes: {
       '/surahs': (_) => const SurahsScreen(),
       '/index': (_) => const IndexScreen(),
