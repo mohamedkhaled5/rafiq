@@ -89,11 +89,51 @@ class SimilarPair {
   );
 }
 
+/// Ayahs that are linked by similar pairs (A like B, B like C ...), shown
+/// together in one card.
+class SimilarGroup {
+  const SimilarGroup({
+    required this.ayahs,
+    required this.base,
+    required this.marks,
+    required this.minScore,
+    required this.maxScore,
+    required this.pairCount,
+  });
+
+  /// The ayahs of the group, in Quran order.
+  final List<SimilarAyah> ayahs;
+
+  /// The ayah the others are compared with (the one linked to the most
+  /// others in the group).
+  final SimilarAyah base;
+
+  /// For each ayah of [ayahs]: its word marks against [base].
+  final List<List<WordMark>> marks;
+
+  /// Lowest and highest score of a pair inside the group, 0..1.
+  final double minScore;
+  final double maxScore;
+
+  /// How many ayah pairs link the group together.
+  final int pairCount;
+
+  int get minPercent => (minScore * 100).round();
+  int get maxPercent => (maxScore * 100).round();
+}
+
 class SimilarAyatResult {
-  const SimilarAyatResult({required this.pairs, required this.compared});
+  const SimilarAyatResult({
+    required this.pairs,
+    required this.groups,
+    required this.compared,
+  });
 
   /// Pairs that passed the filters, best first.
   final List<SimilarPair> pairs;
+
+  /// The same matches joined into groups, biggest group first.
+  final List<SimilarGroup> groups;
 
   /// How many ayah pairs the engine actually compared (for the header text).
   final int compared;

@@ -27,6 +27,7 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
   int _scope = 0; // 0 كل القرآن، 1 سور، 2 أجزاء، 3 صفحات
   int _minScore = 70;
   bool _includeExact = false;
+  bool _grouped = true; // عرض مجموعات (الافتراضي) أو أزواج
   bool _busy = false;
   String? _error;
   SimilarAyatResult? _result;
@@ -101,7 +102,8 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
       for (final w in words) {
         final at = w.wordNumber - 1;
         shown.add(at >= 0 && at < parts.length ? parts[at] : w.word);
-        keys.add(w.normalizedWord.isEmpty ? w.word : w.normalizedWord);
+        // علامة الوقف مفتاحها فاضي، فالمحرك بيتجاهلها في المقارنة (وبتفضل ظاهرة).
+        keys.add(w.normalizedWord);
       }
       ayahs.add(
         SimilarAyah(
@@ -250,6 +252,45 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
     );
   }
 
+  Widget _groupCard(SimilarGroup group, List<Surah> surahs) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    final range = group.minPercent == group.maxPercent
+        ? '${group.maxPercent}%'
+        : 'من ${group.minPercent}% إلى ${group.maxPercent}%';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '${group.ayahs.length} آيات',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                Text('التشابه $range', style: small),
+              ],
+            ),
+            for (var i = 0; i < group.ayahs.length; i++) ...[
+              const Divider(height: 22),
+              if (identical(group.ayahs[i], group.base) && group.ayahs.length > 2)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Text('الآية الأساس (الباقي متقارن بيها)', style: small),
+                ),
+              _ayahBlock(group.ayahs[i], group.marks[i], surahs),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _pairCard(SimilarPair pair, List<Surah> surahs) {
     final small = Theme.of(context).textTheme.bodySmall;
     return Card(
@@ -360,6 +401,17 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
                   title: const Text('إظهار المطابق تمامًا كمان'),
                   subtitle: const Text('مقفول: بيعرض التشابه الجزئي بس. مفتوح: بيعرض اللي نفس الكلمات بنفس الترتيب كمان.'),
                 ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: true, label: Text('مجموعات')),
+                      ButtonSegment(value: false, label: Text('أزواج')),
+                    ],
+                    selected: {_grouped},
+                    onSelectionChanged: (v) => setState(() => _grouped = v.first),
+                  ),
+                ),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
@@ -398,7 +450,11 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
                       children: [
                         Text(
                           result.pairs.isEmpty
-                              ? 'مفيش أزواج بالدرجة دي. جرّب تنزّل النسبة أو تقلّل الكلمات المشتركة.'
+                              ? 'مفيش نتائج بالدرجة دي. جرّب تنزّل النسبة أو تقلّل الكلمات المشتركة.'
+                              : _grouped
+                              ? (result.groups.length >= 300
+                                    ? 'أول 300 مجموعة، الأكبر الأول (أقل نسبة $_usedScore%، وأقل $_usedShared كلمة مشتركة).'
+                                    : '${result.groups.length} مجموعة، الأكبر الأول (أقل نسبة $_usedScore%، وأقل $_usedShared كلمة مشتركة).')
                               : (result.pairs.length >= 300
                                     ? 'أول 300 زوج (أقل نسبة $_usedScore%، وأقل $_usedShared كلمة مشتركة).'
                                     : '${result.pairs.length} زوج (أقل نسبة $_usedScore%، وأقل $_usedShared كلمة مشتركة).'),
@@ -414,9 +470,10 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
                   Expanded(
                     child: ListView.builder(
                       padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
-                      itemCount: result.pairs.length,
-                      itemBuilder: (context, i) =>
-                          _pairCard(result.pairs[i], surahs),
+                      itemCount: _grouped ? result.groups.length : result.pairs.length,
+                      itemBuilder: (context, i) => _grouped
+                          ? _groupCard(result.groups[i], surahs)
+                          : _pairCard(result.pairs[i], surahs),
                     ),
                   ),
                 ],

@@ -18,7 +18,7 @@ class SimilarAyatEngine {
 
   /// Upper bound on the ayah pairs compared for one ayah (keeps it fast on a
   /// phone when the scope is the whole Quran).
-  static const int _maxCandidates = 400;
+  static const int _maxCandidates = 2500;
 
   /// Returns ayah pairs whose similarity is at least [minScore] (0..1), that
   /// share at least [minShared] words, and where the shorter ayah is not less
@@ -34,15 +34,28 @@ class SimilarAyatEngine {
     bool includeExact = false,
     int limit = 300,
   }) {
-    final list = [for (final a in ayahs) if (a.keys.isNotEmpty) a];
-    if (list.length < 2) {
-      return const SimilarAyatResult(pairs: [], compared: 0);
+    // Stop signs have an empty key: they are ignored in matching (they are
+    // still shown in the text). `ck` holds the words that count, `ci` where
+    // each of them sits in the ayah's full word list.
+    final list = <SimilarAyah>[];
+    final ck = <List<String>>[];
+    final ci = <List<int>>[];
+    for (final a in ayahs) {
+      final c = _clean(a.keys);
+      if (c.$1.isEmpty) continue;
+      list.add(a);
+      ck.add(c.$1);
+      ci.add(c.$2);
     }
+    if (list.length < 2) {
+      return const SimilarAyatResult(pairs: [], groups: [], compared: 0);
+    }
+    final edges = <(int, int, double)>[];
 
     // word -> indexes of the ayahs that contain it.
     final postings = <String, List<int>>{};
     for (var i = 0; i < list.length; i++) {
-      for (final w in list[i].keys.toSet()) {
+      for (final w in ck[i].toSet()) {
         (postings[w] ??= <int>[]).add(i);
       }
     }
@@ -57,7 +70,7 @@ class SimilarAyatEngine {
 
     for (var i = 0; i < list.length; i++) {
       final a = list[i];
-      final distinct = a.keys.toSet().toList()
+      final distinct = ck[i].toSet().toList()
         ..sort((x, y) {
           final fx = frequency[x] ?? 0;
           final fy = frequency[y] ?? 0;
@@ -79,46 +92,50 @@ class SimilarAyatEngine {
         }
       }
       var candidates = <int>[];
+      final candHits = <int, int>{};
       for (final j in touched) {
-        if (hits[j] >= 2) candidates.add(j);
+        if (hits[j] >= 2) {
+          candidates.add(j);
+          candHits[j] = hits[j];
+        }
         hits[j] = 0;
       }
       if (candidates.length > _maxCandidates) {
-        // Spread the kept candidates over the whole list instead of taking
-        // only the first ones.
-        final kept = <int>[];
-        final step = candidates.length / _maxCandidates;
-        for (var k = 0; k < _maxCandidates; k++) {
-          kept.add(candidates[(k * step).floor()]);
-        }
-        candidates = kept;
+        // Keep the candidates that share the most of the rarest words, not a
+        // random sample, so real matches are not dropped.
+        candidates.sort((x, y) {
+          final byHits = candHits[y]!.compareTo(candHits[x]!);
+          return byHits != 0 ? byHits : x.compareTo(y);
+        });
+        candidates = candidates.sublist(0, _maxCandidates);
       }
 
       for (final j in candidates) {
         final b = list[j];
         compared++;
-        final shared = _sharedWords(a.keys, b.keys);
+        final shared = _sharedWords(ck[i], ck[j]);
         if (shared < minShared) continue;
-        final maxLen = math.max(a.keys.length, b.keys.length);
-        final minLen = math.min(a.keys.length, b.keys.length);
+        final maxLen = math.max(ck[i].length, ck[j].length);
+        final minLen = math.min(ck[i].length, ck[j].length);
         // One ayah much longer than the other is not a pair to show.
         if (minLen * 10 < maxLen * 6) continue;
         final score = shared / maxLen;
         if (score < minScore) continue;
-        final sameOrder = _sameOrder(a.keys, b.keys);
+        final sameOrder = _sameOrder(ck[i], ck[j]);
         if (sameOrder && !includeExact) continue;
         final reordered = !sameOrder && shared == maxLen;
-        final marks = _marks(a.keys, b.keys);
+        edges.add((i, j, score));
+        final marks = _marks(ck[i], ck[j]);
         final pair = SimilarPair(
           a: a,
           b: b,
           score: score,
           sharedWords: shared,
-          aMarks: marks.$1,
-          bMarks: marks.$2,
+          aMarks: _expand(marks.$1, ci[i], a.keys.length),
+          bMarks: _expand(marks.$2, ci[j], b.keys.length),
           sameWordsReordered: reordered,
         );
-        final signature = '${a.keys.join(' ')}|${b.keys.join(' ')}';
+        final signature = '${ck[i].join(' ')}|${ck[j].join(' ')}';
         final seen = bySignature[signature];
         bySignature[signature] = seen == null ? pair : seen.withRepeat();
       }
@@ -134,8 +151,112 @@ class SimilarAyatEngine {
       });
     return SimilarAyatResult(
       pairs: pairs.length > limit ? pairs.sublist(0, limit) : pairs,
+      groups: _groups(list, ck, ci, edges, limit),
       compared: compared,
     );
+  }
+
+  /// Words that count for matching (no stop signs) and their positions.
+  (List<String>, List<int>) _clean(List<String> keys) {
+    final words = <String>[];
+    final at = <int>[];
+    for (var i = 0; i < keys.length; i++) {
+      if (keys[i].isEmpty) continue;
+      words.add(keys[i]);
+      at.add(i);
+    }
+    return (words, at);
+  }
+
+  /// Puts the marks of the counted words back in the full word list; stop
+  /// signs stay unmarked.
+  List<WordMark> _expand(List<WordMark> marks, List<int> at, int length) {
+    final out = List<WordMark>.filled(length, WordMark.same);
+    for (var k = 0; k < marks.length; k++) {
+      out[at[k]] = marks[k];
+    }
+    return out;
+  }
+
+  /// Joins ayahs that are connected by any pair into one group. Uses every
+  /// pair found (also the ones the pair list folds into "ظهرت N مرة").
+  List<SimilarGroup> _groups(
+    List<SimilarAyah> list,
+    List<List<String>> ck,
+    List<List<int>> ci,
+    List<(int, int, double)> edges,
+    int limit,
+  ) {
+    final parent = List<int>.generate(list.length, (i) => i);
+    int find(int x) {
+      while (parent[x] != x) {
+        parent[x] = parent[parent[x]];
+        x = parent[x];
+      }
+      return x;
+    }
+
+    for (final e in edges) {
+      final ra = find(e.$1);
+      final rb = find(e.$2);
+      if (ra != rb) parent[ra] = rb;
+    }
+    final members = <int, List<int>>{};
+    for (final e in edges) {
+      for (final v in [e.$1, e.$2]) {
+        final root = find(v);
+        final m = members[root] ??= <int>[];
+        if (!m.contains(v)) m.add(v);
+      }
+    }
+    final degree = <int, int>{};
+    final low = <int, double>{};
+    final high = <int, double>{};
+    final count = <int, int>{};
+    for (final e in edges) {
+      degree[e.$1] = (degree[e.$1] ?? 0) + 1;
+      degree[e.$2] = (degree[e.$2] ?? 0) + 1;
+      final r = find(e.$1);
+      count[r] = (count[r] ?? 0) + 1;
+      low[r] = math.min(low[r] ?? 1.0, e.$3);
+      high[r] = math.max(high[r] ?? 0.0, e.$3);
+    }
+
+    final groups = <SimilarGroup>[];
+    members.forEach((root, ids) {
+      ids.sort((x, y) => list[x].id.compareTo(list[y].id));
+      var base = ids.first;
+      for (final v in ids) {
+        if ((degree[v] ?? 0) > (degree[base] ?? 0)) base = v;
+      }
+      groups.add(
+        SimilarGroup(
+          ayahs: [for (final v in ids) list[v]],
+          base: list[base],
+          marks: [
+            for (final v in ids)
+              v == base
+                  ? List<WordMark>.filled(list[v].keys.length, WordMark.same)
+                  : _expand(
+                      _marks(ck[v], ck[base]).$1,
+                      ci[v],
+                      list[v].keys.length,
+                    ),
+          ],
+          minScore: low[root] ?? 0,
+          maxScore: high[root] ?? 0,
+          pairCount: count[root] ?? 0,
+        ),
+      );
+    });
+    groups.sort((x, y) {
+      final bySize = y.ayahs.length.compareTo(x.ayahs.length);
+      if (bySize != 0) return bySize;
+      final byScore = y.maxScore.compareTo(x.maxScore);
+      if (byScore != 0) return byScore;
+      return x.ayahs.first.id.compareTo(y.ayahs.first.id);
+    });
+    return groups.length > limit ? groups.sublist(0, limit) : groups;
   }
 
   /// How many words the two lists have in common, counting repetitions.
