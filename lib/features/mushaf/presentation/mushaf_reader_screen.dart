@@ -7,6 +7,7 @@ import 'package:rafiq/features/search/presentation/mushaf_search_screen.dart';
 import 'package:rafiq/features/mutashabihat/presentation/mutashabihat_screen.dart';
 import 'package:rafiq/features/similar_ayat/presentation/similar_ayat_screen.dart';
 import 'package:rafiq/features/sources/presentation/sources_screen.dart';
+import 'package:rafiq/features/memorization/presentation/memorization_screen.dart';
 import 'package:rafiq/features/text_search/presentation/text_search_screen.dart';
 import 'package:rafiq/features/word_meanings/data/word_meanings_repository.dart';
 import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
@@ -829,6 +830,13 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               Icons.download_for_offline_outlined,
               'التحميلات (تفاسير وتلاوات بدون نت)',
               () => nav.pushNamed('/downloads'),
+            ),
+            _menuTile(
+              Icons.psychology_outlined,
+              'وضع الحفظ (إخفاء وتسميع وتكرار)',
+              () => nav.push(
+                MaterialPageRoute<void>(builder: (_) => const MemorizationScreen()),
+              ),
             ),
             _menuSection('المتشابهات'),
             _menuTile(
