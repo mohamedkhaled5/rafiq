@@ -8,6 +8,7 @@ import 'package:rafiq/features/mutashabihat/presentation/mutashabihat_screen.dar
 import 'package:rafiq/features/similar_ayat/presentation/similar_ayat_screen.dart';
 import 'package:rafiq/features/sources/presentation/sources_screen.dart';
 import 'package:rafiq/features/memorization/presentation/memorization_screen.dart';
+import 'package:rafiq/features/share_ayah/presentation/share_ayah_sheet.dart';
 import 'package:rafiq/features/text_search/presentation/text_search_screen.dart';
 import 'package:rafiq/features/word_meanings/data/word_meanings_repository.dart';
 import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
@@ -1236,6 +1237,15 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               ),
               icon: const Icon(Icons.done_all),
               label: const Text('تمت القراءة حتى هنا'),
+            ),
+          if (_selSurah != null && _selAyah != null)
+            OutlinedButton.icon(
+              onPressed: () => showShareAyahSheet(
+                context,
+                _globalAyahFromKey(_selSurah!, _selAyah!),
+              ),
+              icon: const Icon(Icons.share_outlined),
+              label: const Text('مشاركة الآية'),
             ),
           if (_selSurah != null && _selAyah != null)
             FilledButton.icon(
