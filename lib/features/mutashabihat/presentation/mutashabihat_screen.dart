@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qvp_flutter/qvp_flutter.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
 import 'package:rafiq/features/mutashabihat/data/mutashabihat_finder.dart';
+import 'package:rafiq/features/mutashabihat_filter/data/mut_filter.dart';
+import 'package:rafiq/features/mutashabihat_filter/presentation/mut_filter_sheet.dart';
 import 'package:rafiq/features/search/data/mushaf_search_index.dart';
 
 /// العبارات المكررة في المصحف: تحسب من نص المصحف نفسه بدون إنترنت.
@@ -28,9 +30,28 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
   String? _error;
   MutResult? _result;
   int _usedLength = 3;
+  MutFilterState? _filter; // الفلتر المتقدم (فوق النتائج)
+  MutFilterData? _fdata;
 
   static const _scopeNames = ['كل القرآن', 'سور', 'أجزاء', 'صفحات'];
   static const _scopeMax = [0, 114, 30, 604];
+
+  @override
+  void initState() {
+    super.initState();
+    MutFilterData.load().then((d) {
+      if (mounted) setState(() => _fdata = d);
+    });
+  }
+
+  Future<void> _editFilter() async {
+    final c = await pickMutFilter(context, _filter);
+    if (c == null || !mounted) return;
+    setState(() {
+      _fdata = c.data;
+      _filter = c.state;
+    });
+  }
 
   @override
   void dispose() {
@@ -143,14 +164,21 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
     return '$number';
   }
 
-  Widget _field(TextEditingController c, String label) => Expanded(
+  Widget _field(TextEditingController c, String label, {bool hint = false}) => Expanded(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: TextField(
             controller: c,
             keyboardType: TextInputType.number,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: InputDecoration(labelText: label, border: const OutlineInputBorder(), isDense: true),
+            onChanged: hint ? (_) => setState(() {}) : null,
+            decoration: InputDecoration(
+              labelText: label,
+              helperText: hint ? mutRangeHint(_fdata, _scope, c.text) : null,
+              helperMaxLines: 2,
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
           ),
         ),
       );
@@ -190,6 +218,11 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
   @override
   Widget build(BuildContext context) {
     final r = _result;
+    final f = _filter;
+    final d = _fdata;
+    final shownGroups = r == null
+        ? const <MutGroup>[]
+        : (f != null && d != null ? filterMutGroups(r, f, d) : r.groups);
     return Scaffold(
       appBar: AppBar(title: const Text('المتشابهات (عبارات مكررة)'), centerTitle: true),
       body: Column(
@@ -223,8 +256,8 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
                   ),
                 ),
                 if (_scope != 0) ...[
-                  _field(_fromCtl, 'من'),
-                  _field(_toCtl, 'إلى'),
+                  _field(_fromCtl, 'من', hint: true),
+                  _field(_toCtl, 'إلى', hint: true),
                 ],
               ]),
               SwitchListTile(
@@ -258,6 +291,14 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
             ),
           if (_error != null) Padding(padding: const EdgeInsets.all(12), child: Text(_error!)),
           if (r != null && !_busy) ...[
+            MutFilterBar(
+              state: f,
+              data: d,
+              shown: shownGroups.length,
+              total: r.groups.length,
+              onEdit: _editFilter,
+              onClear: () => setState(() => _filter = null),
+            ),
             Padding(
               padding: const EdgeInsets.all(12),
               child: Text(
@@ -268,9 +309,9 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
             ),
             Expanded(
               child: ListView.builder(
-                itemCount: r.groups.length,
+                itemCount: shownGroups.length,
                 itemBuilder: (context, i) {
-                  final g = r.groups[i];
+                  final g = shownGroups[i];
                   return ExpansionTile(
                     title: Text(g.phrase, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 20, height: 1.8)),
                     subtitle: Text('تكررت ${g.count} مرة'),

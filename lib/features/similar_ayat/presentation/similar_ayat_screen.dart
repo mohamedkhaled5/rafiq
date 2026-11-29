@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qvp_flutter/qvp_flutter.dart';
+import 'package:rafiq/features/mutashabihat_filter/data/mut_filter.dart';
+import 'package:rafiq/features/mutashabihat_filter/presentation/mut_filter_sheet.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
 import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
 import 'package:rafiq/features/search/data/mushaf_search_index.dart';
@@ -33,9 +35,28 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
   SimilarAyatResult? _result;
   int _usedScore = 70;
   int _usedShared = 4;
+  MutFilterState? _filter; // الفلتر المتقدم (فوق النتائج)
+  MutFilterData? _fdata;
 
   static const _scopeNames = ['كل القرآن', 'سور', 'أجزاء', 'صفحات'];
   static const _scopeMax = [0, 114, 30, 604];
+
+  @override
+  void initState() {
+    super.initState();
+    MutFilterData.load().then((d) {
+      if (mounted) setState(() => _fdata = d);
+    });
+  }
+
+  Future<void> _editFilter() async {
+    final c = await pickMutFilter(context, _filter);
+    if (c == null || !mounted) return;
+    setState(() {
+      _fdata = c.data;
+      _filter = c.state;
+    });
+  }
 
   @override
   void dispose() {
@@ -181,15 +202,18 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
     return '$number';
   }
 
-  Widget _numField(TextEditingController controller, String label) => Expanded(
+  Widget _numField(TextEditingController controller, String label, {bool hint = false}) => Expanded(
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: TextField(
         controller: controller,
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        onChanged: hint ? (_) => setState(() {}) : null,
         decoration: InputDecoration(
           labelText: label,
+          helperText: hint ? mutRangeHint(_fdata, _scope, controller.text) : null,
+          helperMaxLines: 2,
           border: const OutlineInputBorder(),
           isDense: true,
         ),
@@ -329,6 +353,14 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
   Widget build(BuildContext context) {
     final surahs = ref.watch(examSurahsProvider).value ?? const <Surah>[];
     final result = _result;
+    final f = _filter;
+    final d = _fdata;
+    final shownGroups = result == null
+        ? const <SimilarGroup>[]
+        : (f != null && d != null ? filterSimilarGroups(result.groups, f, d) : result.groups);
+    final shownPairs = result == null
+        ? const <SimilarPair>[]
+        : (f != null && d != null ? filterSimilarPairs(result.pairs, f, d) : result.pairs);
     return Scaffold(
       appBar: AppBar(title: const Text('المتشابهات الجزئية'), centerTitle: true),
       body: Column(
@@ -363,8 +395,8 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
                       ),
                     ),
                     if (_scope != 0) ...[
-                      _numField(_fromCtl, 'من'),
-                      _numField(_toCtl, 'إلى'),
+                      _numField(_fromCtl, 'من', hint: true),
+                      _numField(_toCtl, 'إلى', hint: true),
                     ],
                   ],
                 ),
@@ -443,6 +475,14 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
             Expanded(
               child: Column(
                 children: [
+                  MutFilterBar(
+                    state: f,
+                    data: d,
+                    shown: _grouped ? shownGroups.length : shownPairs.length,
+                    total: _grouped ? result.groups.length : result.pairs.length,
+                    onEdit: _editFilter,
+                    onClear: () => setState(() => _filter = null),
+                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
                     child: Column(
@@ -470,10 +510,10 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
                   Expanded(
                     child: ListView.builder(
                       padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
-                      itemCount: _grouped ? result.groups.length : result.pairs.length,
+                      itemCount: _grouped ? shownGroups.length : shownPairs.length,
                       itemBuilder: (context, i) => _grouped
-                          ? _groupCard(result.groups[i], surahs)
-                          : _pairCard(result.pairs[i], surahs),
+                          ? _groupCard(shownGroups[i], surahs)
+                          : _pairCard(shownPairs[i], surahs),
                     ),
                   ),
                 ],
