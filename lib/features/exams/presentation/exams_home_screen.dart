@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/features/exams/presentation/exam_history_screen.dart';
 import 'package:rafiq/features/exams/presentation/exam_setup_screen.dart';
+import 'package:rafiq/features/exams/presentation/exam_sheet_settings_screen.dart';
 
 class ExamsHomeScreen extends ConsumerWidget {
   const ExamsHomeScreen({super.key});
@@ -43,6 +44,17 @@ class ExamsHomeScreen extends ConsumerWidget {
               trailing: const Icon(Icons.chevron_left),
               onTap: () => Navigator.push(context, MaterialPageRoute(
                 builder: (_) => const ExamHistoryScreen(),
+              )),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.palette_outlined, size: 32),
+              title: const Text('شكل ورقة الاختبار'),
+              subtitle: const Text('اسم المعلم واللوجو اللي بيظهروا في التصدير'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => const ExamSheetSettingsScreen(),
               )),
             ),
           ),

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
+import 'package:rafiq/features/exams/data/exam_sheet_settings.dart';
 import 'package:rafiq/features/exams/domain/exam_models.dart';
 import 'package:rafiq/features/exams/export/exam_docx_exporter.dart';
 import 'package:rafiq/features/exams/export/exam_export_content.dart';
@@ -47,6 +48,8 @@ class ExamExportService {
     required Future<List<QuranAyah>> Function(int surahNumber) loadSurah,
     List<ExamRecord> models = const [],
   }) async {
+    // Student PDF only: question ayahs are shortened to 3 words.
+    final trim = !teacher && format == ExamExportFormat.pdf;
     final ExamExportContent content;
     if (models.length > 1) {
       // Several models in one file: each one gets its own title and page.
@@ -60,6 +63,7 @@ class ExamExportService {
         surahName: surahName,
         teacher: teacher,
         fullAnswers: answers,
+        trimAyahs: trim,
       );
     } else {
       final fullAnswers = teacher ? await _loadFullAnswers(exam, loadSurah) : <int, List<QuranAyah>>{};
@@ -68,11 +72,13 @@ class ExamExportService {
         surahName: surahName,
         teacher: teacher,
         fullAnswers: fullAnswers,
+        trimAyahs: trim,
       );
     }
+    final sheet = await ExamSheetSettings.load();
     final bytes = format == ExamExportFormat.pdf
-        ? await ExamPdfExporter().build(content)
-        : ExamDocxExporter().build(content);
+        ? await ExamPdfExporter().build(content, sheet)
+        : ExamDocxExporter().build(content, sheet);
     final ext = format == ExamExportFormat.pdf ? 'pdf' : 'docx';
     final safeTitle = exam.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
     final modelsPart = models.length > 1 ? '_${models.length}models' : '';

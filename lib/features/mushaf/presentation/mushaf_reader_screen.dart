@@ -302,6 +302,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     _audioPlayerKey.currentState?.selectAyahIfIdle(
       _globalAyahFromKey(word.surah, word.ayah),
     );
+    _showSelectionDialog();
     debugPrint('Selected Quran word: ${word.wordKey} | ${word.text}');
   }
 
@@ -318,6 +319,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     _audioPlayerKey.currentState?.selectAyahIfIdle(
       _globalAyahFromKey(decoration.surah, decoration.ayah),
     );
+    _showSelectionDialog();
   }
 
   void _fitPage() {
@@ -911,7 +913,6 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                   ),
             onAyahChanged: _onAudioAyahChanged,
           ),
-          _buildSelectionInfo(),
           _buildPageControls(),
         ],
       ),
@@ -1208,57 +1209,96 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     );
   }
 
-  Widget _buildSelectionInfo() {
-    if (_selectedText == null && _selectedKey == null) {
-      return const SizedBox.shrink();
-    }
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      child: Column(
-        children: [
-          if (_selectedText != null)
-            Text(
-              _selectedText!,
-              textDirection: TextDirection.rtl,
-              style: const TextStyle(fontSize: 25, fontWeight: FontWeight.bold),
-            ),
-          if (_selectedKey != null)
-            Text(_selectedKey!, textDirection: TextDirection.rtl),
-          if (_selectedText != null && _meaningsFuture != null)
-            _buildWordMeaning(),
-          if (_wirdHere && _selSurah != null && _selAyah != null)
-            OutlinedButton.icon(
-              onPressed: () => WirdMark.untilAyah(
-                context,
-                _globalAyahFromKey(_selSurah!, _selAyah!),
+  /// نافذة في نص الشاشة بتظهر لما تدوس على كلمة أو آية.
+  /// مش بتغير حجم صفحة المصحف.
+  void _showSelectionDialog() {
+    if (_selectedText == null && _selectedKey == null) return;
+    showDialog<void>(
+      context: context,
+      builder: (dctx) {
+        final surah = _selSurah;
+        final ayah = _selAyah;
+        final hasAyah = surah != null && ayah != null;
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 24,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_selectedText != null)
+                    Text(
+                      _selectedText!,
+                      textAlign: TextAlign.center,
+                      textDirection: TextDirection.rtl,
+                      style: const TextStyle(
+                        fontSize: 25,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  if (_selectedKey != null)
+                    Text(
+                      _selectedKey!,
+                      textAlign: TextAlign.center,
+                      textDirection: TextDirection.rtl,
+                    ),
+                  if (_selectedText != null && _meaningsFuture != null)
+                    _buildWordMeaning(),
+                  const SizedBox(height: 8),
+                  if (_wirdHere && hasAyah)
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(dctx).pop();
+                        WirdMark.untilAyah(
+                          context,
+                          _globalAyahFromKey(surah, ayah),
+                        );
+                      },
+                      icon: const Icon(Icons.done_all),
+                      label: const Text('تمت القراءة حتى هنا'),
+                    ),
+                  if (hasAyah)
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(dctx).pop();
+                        showShareAyahSheet(
+                          context,
+                          _globalAyahFromKey(surah, ayah),
+                        );
+                      },
+                      icon: const Icon(Icons.share_outlined),
+                      label: const Text('مشاركة الآية'),
+                    ),
+                  if (hasAyah)
+                    FilledButton.icon(
+                      onPressed: () {
+                        Navigator.of(dctx).pop();
+                        _showTafsir();
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Theme.of(context).colorScheme.tertiary,
+                        foregroundColor:
+                            Theme.of(context).colorScheme.onTertiary,
+                      ),
+                      icon: const Icon(Icons.menu_book_outlined),
+                      label: const Text('تفسير الآية كاملة'),
+                    ),
+                  TextButton(
+                    onPressed: () => Navigator.of(dctx).pop(),
+                    child: const Text('إغلاق'),
+                  ),
+                ],
               ),
-              icon: const Icon(Icons.done_all),
-              label: const Text('تمت القراءة حتى هنا'),
             ),
-          if (_selSurah != null && _selAyah != null)
-            OutlinedButton.icon(
-              onPressed: () => showShareAyahSheet(
-                context,
-                _globalAyahFromKey(_selSurah!, _selAyah!),
-              ),
-              icon: const Icon(Icons.share_outlined),
-              label: const Text('مشاركة الآية'),
-            ),
-          if (_selSurah != null && _selAyah != null)
-            FilledButton.icon(
-              onPressed: _showTafsir,
-              style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(context).colorScheme.tertiary,
-                foregroundColor: Theme.of(context).colorScheme.onTertiary,
-              ),
-              icon: const Icon(Icons.menu_book_outlined),
-              label: const Text('تفسير الآية كاملة'),
-            ),
-        ],
-      ),
+          ),
+        );
+      },
     );
   }
 
