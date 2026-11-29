@@ -7,6 +7,7 @@ import 'package:rafiq/features/search/presentation/mushaf_search_screen.dart';
 import 'package:rafiq/features/mutashabihat/presentation/mutashabihat_screen.dart';
 import 'package:rafiq/features/similar_ayat/presentation/similar_ayat_screen.dart';
 import 'package:rafiq/features/sources/presentation/sources_screen.dart';
+import 'package:rafiq/features/text_search/presentation/text_search_screen.dart';
 import 'package:rafiq/features/word_meanings/data/word_meanings_repository.dart';
 import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
 
@@ -360,6 +361,13 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     );
     if (!mounted || result == null) return;
     _applySearchResult(result);
+  }
+
+  Future<void> _openTextSearch() async {
+    final page = await Navigator.of(context).push<int>(
+      MaterialPageRoute<int>(builder: (_) => const TextSearchScreen()),
+    );
+    if (page != null && mounted) _goToPage(page);
   }
 
   Future<void> _openSimilarAyat() async {
@@ -811,6 +819,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               Icons.quiz_outlined,
               'اختبارات القرآن',
               () => nav.pushNamed('/exams'),
+            ),
+            _menuTile(
+              Icons.manage_search,
+              'بحث في التفسير ومعاني الكلمات',
+              _openTextSearch,
             ),
             _menuTile(
               Icons.download_for_offline_outlined,
