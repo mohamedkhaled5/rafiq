@@ -1,3 +1,4 @@
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/features/exams/presentation/exam_history_screen.dart';
@@ -10,7 +11,7 @@ class ExamsHomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
-      appBar: AppBar(title: const Text('اختبارات القرآن')),
+      appBar: AppBar(title: const Text('اختبارات القرآن'), actions: const [HelpButton(helpKey: 'exams_home')]),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [

@@ -1,3 +1,4 @@
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -897,6 +898,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       appBar: AppBar(
         title: const Text('المصحف الشريف'),
         centerTitle: true,
+        actions: const [HelpButton(helpKey: 'mushaf')],
         // أيقونة القائمة (☰) بتظهر لوحدها في الأبّ بار وتفتح الشريط الجانبي.
       ),
       drawer: _buildSideMenu(),

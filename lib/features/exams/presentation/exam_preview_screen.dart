@@ -1,3 +1,4 @@
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
@@ -332,7 +333,7 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
   Widget build(BuildContext context) {
     final exam = _exam;
     return Scaffold(
-      appBar: AppBar(title: const Text('معاينة الاختبار')),
+      appBar: AppBar(title: const Text('معاينة الاختبار'), actions: const [HelpButton(helpKey: 'exam_preview')]),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

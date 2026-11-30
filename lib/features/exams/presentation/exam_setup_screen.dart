@@ -1,3 +1,4 @@
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -310,7 +311,7 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
   Widget build(BuildContext context) {
     final surahItems = _surahs.map((s) => DropdownMenuItem(value: s.number, child: Text('${s.number}. ${s.name}'))).toList();
     return Scaffold(
-      appBar: AppBar(title: Text(widget.manual ? 'اختبار يدوي' : 'اختبار عشوائي')),
+      appBar: AppBar(title: Text(widget.manual ? 'اختبار يدوي' : 'اختبار عشوائي'), actions: const [HelpButton(helpKey: 'exam_setup')]),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

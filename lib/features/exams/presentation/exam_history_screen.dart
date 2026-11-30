@@ -1,3 +1,4 @@
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
@@ -57,7 +58,7 @@ class _ExamHistoryScreenState extends ConsumerState<ExamHistoryScreen> {
   Widget build(BuildContext context) {
     final exams = _exams;
     return Scaffold(
-      appBar: AppBar(title: const Text('سجل الاختبارات')),
+      appBar: AppBar(title: const Text('سجل الاختبارات'), actions: const [HelpButton(helpKey: 'exam_history')]),
       body: _error != null
           ? Center(child: Text('تعذر تحميل السجل: $_error'))
           : exams == null

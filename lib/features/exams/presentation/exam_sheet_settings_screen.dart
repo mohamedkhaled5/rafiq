@@ -1,3 +1,4 @@
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:rafiq/features/exams/data/exam_sheet_settings.dart';
@@ -73,7 +74,7 @@ class _ExamSheetSettingsScreenState extends State<ExamSheetSettingsScreen> {
   Widget build(BuildContext context) {
     final logo = _sheet.logo;
     return Scaffold(
-      appBar: AppBar(title: const Text('شكل ورقة الاختبار')),
+      appBar: AppBar(title: const Text('شكل ورقة الاختبار'), actions: const [HelpButton(helpKey: 'exam_sheet_settings')]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
