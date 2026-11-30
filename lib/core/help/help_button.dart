@@ -29,6 +29,15 @@ class HelpSeenStore {
     return seen;
   }
 
+  /// Forgets everything: each page explains itself again on its next opening.
+  static Future<void> reset() async {
+    _cache = <String>{};
+    try {
+      final f = await _file();
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
+  }
+
   static Future<bool> wasSeen(String key) async => (await _load()).contains(key);
 
   static Future<void> markSeen(String key) async {

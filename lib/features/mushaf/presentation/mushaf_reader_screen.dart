@@ -809,32 +809,30 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               ),
             ),
             const Divider(),
-            _menuTile(Icons.search, 'البحث في المصحف', _openSearch),
+            _menuSection('اقرأ'),
             _menuTile(
               Icons.list_alt,
               'الفهرس (سور، أجزاء، أحزاب، منازل، ركوع)',
               () => nav.pushNamed('/index'),
             ),
+            _menuTile(Icons.search, 'البحث في المصحف', _openSearch),
+            _menuTile(
+              Icons.manage_search,
+              'بحث في التفسير ومعاني الكلمات',
+              _openTextSearch,
+            ),
+            _menuSection('اسمع'),
             _menuTile(
               Icons.headphones_outlined,
               'تلاوة السور كاملة',
               () => nav.pushNamed('/surah-player'),
             ),
             _menuTile(
-              Icons.quiz_outlined,
-              'اختبارات القرآن',
-              () => nav.pushNamed('/exams'),
-            ),
-            _menuTile(
-              Icons.manage_search,
-              'بحث في التفسير ومعاني الكلمات',
-              _openTextSearch,
-            ),
-            _menuTile(
               Icons.download_for_offline_outlined,
               'التحميلات (تفاسير وتلاوات بدون نت)',
               () => nav.pushNamed('/downloads'),
             ),
+            _menuSection('احفظ وراجع'),
             _menuTile(
               Icons.psychology_outlined,
               'وضع الحفظ (إخفاء وتسميع وتكرار)',
@@ -842,7 +840,6 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                 MaterialPageRoute<void>(builder: (_) => const MemorizationScreen()),
               ),
             ),
-            _menuSection('المتشابهات'),
             _menuTile(
               Icons.compare_arrows,
               'المتشابهات (عبارات مكررة 100%)',
@@ -854,14 +851,6 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               _openSimilarAyat,
             ),
             _menuTile(
-              Icons.info_outline,
-              'المصادر',
-              () => nav.push(
-                MaterialPageRoute<void>(builder: (_) => const SourcesScreen()),
-              ),
-            ),
-            _menuSection('الصفحة'),
-            _menuTile(
               Icons.event_available_outlined,
               'ورد القراءة والختمة',
               () async {
@@ -871,6 +860,13 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                 if (page != null && mounted) _goToPage(page);
               },
             ),
+            _menuSection('اختبر'),
+            _menuTile(
+              Icons.quiz_outlined,
+              'اختبارات القرآن',
+              () => nav.pushNamed('/exams'),
+            ),
+            _menuSection('أدوات الصفحة'),
             _menuTile(
               Icons.bookmarks_outlined,
               'علاماتي المرجعية',
@@ -885,6 +881,27 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               Icons.fit_screen,
               'ملاءمة الصفحة',
               _page == null ? null : _fitPage,
+            ),
+            _menuSection('عن التطبيق'),
+            _menuTile(
+              Icons.help_outline,
+              'اعرض شرح الصفحات تاني',
+              () async {
+                await HelpSeenStore.reset();
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('تمام. الشرح هيظهر تاني أول مرة تفتح كل صفحة.'),
+                  ),
+                );
+              },
+            ),
+            _menuTile(
+              Icons.info_outline,
+              'المصادر',
+              () => nav.push(
+                MaterialPageRoute<void>(builder: (_) => const SourcesScreen()),
+              ),
             ),
           ],
         ),
