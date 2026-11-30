@@ -1,6 +1,7 @@
 // شاشة المصادر: كل المصادر اللي التطبيق بيستخدمها، أسماء بس من غير روابط.
 // لما نضيف مصدر جديد في التطبيق، بنضيفه هنا في القايمة _sections تحت.
 
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/audio/domain/quran_reciters.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
@@ -56,7 +57,9 @@ class SourcesScreen extends StatelessWidget {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('المصادر'), centerTitle: true),
+        appBar: AppBar(
+ actions: [ const HelpButton(helpKey: 'sources') ],
+title: const Text('المصادر'), centerTitle: true),
         body: ListView(
           padding: const EdgeInsets.only(bottom: 24),
           children: [

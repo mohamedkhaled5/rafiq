@@ -1,3 +1,4 @@
+import 'package:rafiq/core/help/help_button.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -318,6 +319,8 @@ class _MemorizationPracticeScreenState extends State<MemorizationPracticeScreen>
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
+ actions: [ const HelpButton(helpKey: 'memorization_practice') ],
+
           title: Text('${first.surahName} ${first.numberInSurah} - ${last.numberInSurah}'),
           centerTitle: true,
         ),

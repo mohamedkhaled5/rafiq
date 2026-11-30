@@ -1,6 +1,7 @@
 // البحث بدون نت في التفسير (المحمّل) وفي معاني الكلمات.
 // بيرجّع رقم الصفحة للمصحف لما تضغط على نتيجة. مفيش أي تعديل على الآيات.
 
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
@@ -18,6 +19,8 @@ class TextSearchScreen extends StatelessWidget {
         textDirection: TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(
+ actions: [ const HelpButton(helpKey: 'text_search') ],
+
             title: const Text('بحث في التفسير والمعاني'),
             bottom: const TabBar(
               tabs: [Tab(text: 'معاني الكلمات'), Tab(text: 'التفسير')],

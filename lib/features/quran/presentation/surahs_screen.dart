@@ -1,3 +1,4 @@
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
@@ -74,6 +75,8 @@ class SurahsScreen extends ConsumerWidget {
     if (embedded) return body;
     return Scaffold(
       appBar: AppBar(
+ actions: [ const HelpButton(helpKey: 'surahs') ],
+
         title: const Text('القرآن الكريم'),
         centerTitle: true,
       ),

@@ -1,3 +1,4 @@
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
@@ -14,6 +15,8 @@ class SurahDetailsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+ actions: [ const HelpButton(helpKey: 'surah_details') ],
+
         title: Text(surah.name, textDirection: TextDirection.rtl),
         centerTitle: true,
       ),

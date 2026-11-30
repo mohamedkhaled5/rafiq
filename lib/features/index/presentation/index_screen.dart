@@ -1,3 +1,4 @@
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/index/data/quran_index_data.dart';
 import 'package:rafiq/features/mushaf/presentation/mushaf_reader_screen.dart';
@@ -18,19 +19,14 @@ class _IndexScreenState extends State<IndexScreen> {
   @override
   void initState() {
     super.initState();
-    OfflineQuranData.load()
-        .then((d) {
-          if (mounted) {
-            setState(() {
-              _names = {for (final s in d.surahs) s.number: s.name};
-              _texts = {
-                for (final a in d.ayahs)
-                  a.surahNumber * 1000 + a.numberInSurah: a.text,
-              };
-            });
-          }
-        })
-        .catchError((_) {});
+    OfflineQuranData.load().then((d) {
+      if (mounted) {
+        setState(() {
+          _names = {for (final s in d.surahs) s.number: s.name};
+          _texts = {for (final a in d.ayahs) a.surahNumber * 1000 + a.numberInSurah: a.text};
+        });
+      }
+    }).catchError((_) {});
   }
 
   String _where(List<int> data, int i) {
@@ -42,35 +38,20 @@ class _IndexScreenState extends State<IndexScreen> {
 
   void _open(List<int> data, int i) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => MushafReaderScreen(initialPage: data[i * 3 + 2]),
-      ),
+      MaterialPageRoute<void>(builder: (_) => MushafReaderScreen(initialPage: data[i * 3 + 2])),
     );
   }
 
-  Widget _list(
-    List<int> data,
-    String Function(int) title, {
-    bool Function(int)? bold,
-    bool showText = false,
-  }) {
+  Widget _list(List<int> data, String Function(int) title, {bool Function(int)? bold, bool showText = false}) {
     final count = data.length ~/ 3;
     return ListView.separated(
       itemCount: count,
-      separatorBuilder: (_, __) =>
-          const Divider(height: 1, indent: 16, endIndent: 16),
+      separatorBuilder: (_, __) => const Divider(height: 1, indent: 16, endIndent: 16),
       itemBuilder: (context, i) => ListTile(
-        leading: CircleAvatar(
-          child: Text('${i + 1}', style: const TextStyle(fontSize: 13)),
-        ),
+        leading: CircleAvatar(child: Text('${i + 1}', style: const TextStyle(fontSize: 13))),
         title: Text(
           title(i),
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: (bold?.call(i) ?? true)
-                ? FontWeight.w600
-                : FontWeight.normal,
-          ),
+          style: TextStyle(fontSize: 17, fontWeight: (bold?.call(i) ?? true) ? FontWeight.w600 : FontWeight.normal),
         ),
         subtitle: showText
             ? Column(
@@ -105,6 +86,8 @@ class _IndexScreenState extends State<IndexScreen> {
       length: 4,
       child: Scaffold(
         appBar: AppBar(
+ actions: [ const HelpButton(helpKey: 'index') ],
+
           title: const Text('الفهرس'),
           centerTitle: true,
           bottom: const TabBar(
@@ -113,7 +96,7 @@ class _IndexScreenState extends State<IndexScreen> {
               Tab(text: 'السور'),
               Tab(text: 'الأجزاء'),
               Tab(text: 'الأحزاب'),
-              Tab(text: ' "تقسيم الصحابة رضي الله عنهم "المنازل'),
+              Tab(text: 'المنازل'),
             ],
           ),
         ),

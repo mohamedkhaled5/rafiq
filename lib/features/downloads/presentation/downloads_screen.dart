@@ -1,3 +1,4 @@
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
@@ -57,6 +58,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
+ actions: [ const HelpButton(helpKey: 'downloads') ],
+
           title: const Text('التحميلات'),
           bottom: const TabBar(tabs: [Tab(text: 'التفاسير'), Tab(text: 'التلاوات (آية آية)'), Tab(text: 'السور كاملة')]),
         ),

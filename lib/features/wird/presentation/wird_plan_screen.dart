@@ -1,5 +1,6 @@
 // متابعة خطة ورد واحدة: ملخص اليوم، المواعيد، إنجاز الأسبوع، وسجل آخر 7 أيام.
 
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rafiq/features/mushaf/data/last_read_store.dart';
@@ -145,6 +146,7 @@ class _WirdPlanScreenState extends State<WirdPlanScreen> {
           title: Text(p?.name ?? 'الورد'),
           centerTitle: true,
           actions: [
+            const HelpButton(helpKey: 'wird_plan'),
             if (p != null)
               PopupMenuButton<String>(
                 onSelected: (v) {

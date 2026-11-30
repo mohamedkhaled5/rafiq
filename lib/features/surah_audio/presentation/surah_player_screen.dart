@@ -1,3 +1,4 @@
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
@@ -70,6 +71,8 @@ class _SurahPlayerScreenState extends State<SurahPlayerScreen> {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
+ actions: [ const HelpButton(helpKey: 'surah_player') ],
+
           title: const Text('تلاوة السور كاملة'),
           bottom: const TabBar(tabs: [Tab(text: 'استماع'), Tab(text: 'المحمّل')]),
         ),

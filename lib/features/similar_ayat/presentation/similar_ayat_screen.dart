@@ -2,6 +2,7 @@
 // من غير ما تغيّر أي نص. المحرك القديم (العبارات المكررة 100%) شغال زي ما هو
 // في شاشة تانية ومحرك تاني.
 
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -362,7 +363,9 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
         ? const <SimilarPair>[]
         : (f != null && d != null ? filterSimilarPairs(result.pairs, f, d) : result.pairs);
     return Scaffold(
-      appBar: AppBar(title: const Text('المتشابهات الجزئية'), centerTitle: true),
+      appBar: AppBar(
+ actions: [ const HelpButton(helpKey: 'similar_ayat') ],
+title: const Text('المتشابهات الجزئية'), centerTitle: true),
       body: Column(
         children: [
           Padding(

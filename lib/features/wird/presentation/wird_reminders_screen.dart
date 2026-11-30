@@ -1,6 +1,7 @@
 // شاشة التذكيرات: تذكير لكل ورد (بعد الفجر، بعد العصر، قبل النوم، أو لو الورد
 // ما خلصش). الرسائل لطيفة، وتقدر توقف أي تذكير أو تمسحه.
 
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/wird/data/wird_notifications.dart';
 import 'package:rafiq/features/wird/data/wird_store.dart';
@@ -63,7 +64,9 @@ class _WirdRemindersScreenState extends State<WirdRemindersScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('التذكيرات'), centerTitle: true),
+        appBar: AppBar(
+ actions: [ const HelpButton(helpKey: 'wird_reminders') ],
+title: const Text('التذكيرات'), centerTitle: true),
         body: d == null
             ? const Center(child: CircularProgressIndicator())
             : ListView(

@@ -1,6 +1,7 @@
 // لوحة الورد: كل أورادك في مكان واحد. من هنا تفتح ورد جديد أو تتابع ورد.
 // لو اخترت "ابدأ من آخر موضع" الشاشة بترجّع رقم الصفحة للمصحف.
 
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/wird/data/wird_store.dart';
 import 'package:rafiq/features/wird/presentation/wird_plan_editor.dart';
@@ -62,6 +63,7 @@ class _WirdScreenState extends State<WirdScreen> {
           title: const Text('ورد القراءة والختمة'),
           centerTitle: true,
           actions: [
+            const HelpButton(helpKey: 'wird'),
             IconButton(
               tooltip: 'التذكيرات',
               icon: const Icon(Icons.notifications_outlined),

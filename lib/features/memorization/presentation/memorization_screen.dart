@@ -3,6 +3,7 @@
 // مع تكرار كل آية. النص بيتخفي على الشاشة بس ومابيتغيرش، وبيتعرض من
 // الآيات المحفوظة في التطبيق زي ما هي.
 
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/memorization/presentation/memorization_practice_screen.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
@@ -98,7 +99,9 @@ class _MemorizationScreenState extends State<MemorizationScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        appBar: AppBar(title: const Text('وضع الحفظ'), centerTitle: true),
+        appBar: AppBar(
+ actions: [ const HelpButton(helpKey: 'memorization') ],
+title: const Text('وضع الحفظ'), centerTitle: true),
         body: q == null
             ? const Center(child: CircularProgressIndicator())
             : ListView(

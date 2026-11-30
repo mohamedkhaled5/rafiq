@@ -1,3 +1,4 @@
+import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
@@ -50,7 +51,9 @@ class _MushafSearchScreenState extends ConsumerState<MushafSearchScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('البحث في المصحف')),
+    appBar: AppBar(
+ actions: [ const HelpButton(helpKey: 'mushaf_search') ],
+title: const Text('البحث في المصحف')),
     body: Column(children: [
       Padding(padding: const EdgeInsets.all(12), child: Row(children: [
         Expanded(child: TextField(controller: _controller, textDirection: TextDirection.rtl, textInputAction: TextInputAction.search, onSubmitted: (_) => _search(), decoration: const InputDecoration(hintText: 'اكتب كلمة من القرآن', prefixIcon: Icon(Icons.search), border: OutlineInputBorder()))),
