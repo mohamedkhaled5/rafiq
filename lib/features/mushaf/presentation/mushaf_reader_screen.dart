@@ -10,7 +10,6 @@ import 'package:rafiq/features/similar_ayat/presentation/similar_ayat_screen.dar
 import 'package:rafiq/features/sources/presentation/sources_screen.dart';
 import 'package:rafiq/features/memorization/presentation/memorization_screen.dart';
 import 'package:rafiq/features/share_ayah/presentation/share_ayah_sheet.dart';
-import 'package:rafiq/features/text_search/presentation/text_search_screen.dart';
 import 'package:rafiq/features/word_meanings/data/word_meanings_repository.dart';
 import 'package:rafiq/features/quran_tools/presentation/quran_tools_dialog.dart';
 import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
@@ -44,6 +43,9 @@ class MushafReaderScreen extends ConsumerStatefulWidget {
 }
 
 class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
+  /// الشريط السفلي ظاهر أول ما تفتح، والضغطة على الشاشة تخفيه وتظهره.
+  bool _barVisible = true;
+
   QvpEngine? _engine;
   QvpAtlas? _atlas;
   QvpPage? _page;
@@ -332,14 +334,6 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     _showSelectionDialog();
   }
 
-  void _fitPage() {
-    if (_page == null) return;
-    _viewController.reset();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _page != null) _viewController.fit();
-    });
-  }
-
   void _goToPage(int page) {
     if (page < 1 || page > MushafPageNavigation.totalPages) return;
     if (page == _currentPage || _loading) return;
@@ -366,6 +360,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       MaterialPageRoute(builder: (_) => const MushafSearchScreen()),
     );
     if (!mounted || result == null) return;
+    if (result['key'] == null) {
+      // جاي من بحث التفسير والمعاني: نفتح الصفحة بس.
+      _goToPage(result['page'] as int);
+      return;
+    }
     _applySearchResult(result);
   }
 
@@ -375,13 +374,6 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     );
     if (!mounted || result == null) return;
     _applySearchResult(result);
-  }
-
-  Future<void> _openTextSearch() async {
-    final page = await Navigator.of(context).push<int>(
-      MaterialPageRoute<int>(builder: (_) => const TextSearchScreen()),
-    );
-    if (page != null && mounted) _goToPage(page);
   }
 
   Future<void> _openSimilarAyat() async {
@@ -819,18 +811,6 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               ),
             ),
             const Divider(),
-            _menuSection('اقرأ'),
-            _menuTile(
-              Icons.list_alt,
-              'الفهرس (سور، أجزاء، أحزاب، منازل، ركوع)',
-              () => nav.pushNamed('/index'),
-            ),
-            _menuTile(Icons.search, 'البحث في المصحف', _openSearch),
-            _menuTile(
-              Icons.manage_search,
-              'بحث في التفسير ومعاني الكلمات',
-              _openTextSearch,
-            ),
             _menuSection('اسمع'),
             _menuTile(
               Icons.headphones_outlined,
@@ -889,11 +869,6 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               'حفظ الصفحة أو موضع الكلمة',
               _page == null || _bookmarkBusy ? null : _saveCurrentBookmark,
             ),
-            _menuTile(
-              Icons.fit_screen,
-              'ملاءمة الصفحة',
-              _page == null ? null : _fitPage,
-            ),
             _menuSection('عن التطبيق'),
             _menuTile(Icons.help_outline, 'اعرض شرح الصفحات تاني', () async {
               await HelpSeenStore.reset();
@@ -917,6 +892,65 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     );
   }
 
+  void _toggleBar() {
+    setState(() => _barVisible = !_barVisible);
+  }
+
+  Widget _barButton(IconData icon, String label, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Colors.white, size: 26),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// الشريط السفلي: بحث (يمين) - فهرس (النص) - القارئ (شمال).
+  Widget _buildBottomBar() {
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 180),
+      alignment: Alignment.bottomCenter,
+      child: _barVisible
+          ? Directionality(
+              textDirection: TextDirection.rtl,
+              child: Material(
+                color: const Color(0xFF1F6F5C),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _barButton(Icons.search, 'بحث', _openSearch),
+                    _barButton(
+                      Icons.format_list_bulleted,
+                      'الفهرس',
+                      () => Navigator.of(context).pushNamed('/index'),
+                    ),
+                    _barButton(Icons.headphones, 'القارئ', () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('لوحة القارئ جاية في الخطوة الجاية.'),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            )
+          : const SizedBox(width: double.infinity),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -930,6 +964,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       body: Column(
         children: [
           Expanded(child: _buildReader()),
+          _buildBottomBar(),
           QuranMiniPlayer(
             key: _audioPlayerKey,
             startGlobalAyah: _page == null || _page!.ayahKeys().isEmpty
@@ -1033,18 +1068,9 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                 ),
                 paper: const Color(0xFFFFFDF7),
                 defaultInk: '#231F20',
-                onWordTap: (word, hit) => _selectWord(word),
-                onDecorationTap: (decoration, hit) =>
-                    _selectDecoration(decoration),
-                onEmptyTap: () {
-                  setState(() {
-                    _selectedWord = null;
-                    _selectedText = null;
-                    _selectedKey = null;
-                    _selSurah = null;
-                    _selAyah = null;
-                  });
-                },
+                onWordTap: (word, hit) => _toggleBar(),
+                onDecorationTap: (decoration, hit) => _toggleBar(),
+                onEmptyTap: _toggleBar,
               ),
             ),
           ),
