@@ -44,7 +44,12 @@ class _ShareAyahSheet extends StatefulWidget {
 class _ShareAyahSheetState extends State<_ShareAyahSheet> {
   static const _styles = [
     _CardStyle('فاتح', Color(0xFFFFFFFF), Color(0xFF1B1B1B), Color(0xFF5F6B66)),
-    _CardStyle('كريمي', Color(0xFFF7F0DC), Color(0xFF2B2418), Color(0xFF7A6A45)),
+    _CardStyle(
+      'كريمي',
+      Color(0xFFF7F0DC),
+      Color(0xFF2B2418),
+      Color(0xFF7A6A45),
+    ),
     _CardStyle('أخضر', Color(0xFF0F5A43), Color(0xFFFFFFFF), Color(0xFFBFE3D3)),
     _CardStyle('داكن', Color(0xFF16201C), Color(0xFFF1F1EA), Color(0xFF9FB3AA)),
   ];
@@ -61,7 +66,11 @@ class _ShareAyahSheetState extends State<_ShareAyahSheet> {
   /// الآيات المختارة: من الآية اللي اتحددت، ورا بعض، جوه نفس السورة.
   List<QuranAyah> get _ayahs {
     final out = <QuranAyah>[];
-    for (var g = widget.startGlobal; g < widget.startGlobal + _count && g <= 6236; g++) {
+    for (
+      var g = widget.startGlobal;
+      g < widget.startGlobal + _count && g <= 6236;
+      g++
+    ) {
       final a = widget.quran.ayahs[g - 1];
       if (a.surahNumber != _first.surahNumber) break;
       out.add(a);
@@ -110,16 +119,22 @@ class _ShareAyahSheetState extends State<_ShareAyahSheet> {
       _error = null;
     });
     try {
-      final boundary = _boundaryKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+      final boundary =
+          _boundaryKey.currentContext?.findRenderObject()
+              as RenderRepaintBoundary?;
       if (boundary == null) throw StateError('المعاينة مش جاهزة');
       final image = await boundary.toImage(pixelRatio: 3);
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       if (data == null) throw StateError('تعذر إنشاء الصورة');
       final dir = await getTemporaryDirectory();
       final a = _first;
-      final file = File('${dir.path}/ayah_${a.surahNumber}_${a.numberInSurah}_${_count}.png');
+      final file = File(
+        '${dir.path}/ayah_${a.surahNumber}_${a.numberInSurah}_$_count.png',
+      );
       await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
-      await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: 'image/png')]));
+      await SharePlus.instance.share(
+        ShareParams(files: [XFile(file.path, mimeType: 'image/png')]),
+      );
     } catch (e) {
       if (mounted) setState(() => _error = 'تعذرت مشاركة الصورة: $e');
     } finally {
@@ -145,7 +160,12 @@ class _ShareAyahSheetState extends State<_ShareAyahSheet> {
                 _body,
                 textAlign: TextAlign.center,
                 textDirection: TextDirection.rtl,
-                style: TextStyle(fontSize: size, height: 2.0, color: st.textColor, fontWeight: FontWeight.w500),
+                style: TextStyle(
+                  fontSize: size,
+                  height: 2.0,
+                  color: st.textColor,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
               if (_withRef) ...[
                 const SizedBox(height: 18),
@@ -166,7 +186,9 @@ class _ShareAyahSheetState extends State<_ShareAyahSheet> {
   Widget build(BuildContext context) {
     final max = _maxCount;
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -180,8 +202,18 @@ class _ShareAyahSheetState extends State<_ShareAyahSheet> {
               DropdownButtonFormField<int>(
                 initialValue: _count,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'عدد الآيات (من الآية المحددة)', border: OutlineInputBorder(), isDense: true),
-                items: [for (var i = 1; i <= max; i++) DropdownMenuItem(value: i, child: Text(i == 1 ? 'آية واحدة' : '$i آيات'))],
+                decoration: const InputDecoration(
+                  labelText: 'عدد الآيات (من الآية المحددة)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: [
+                  for (var i = 1; i <= max; i++)
+                    DropdownMenuItem(
+                      value: i,
+                      child: Text(i == 1 ? 'آية واحدة' : '$i آيات'),
+                    ),
+                ],
                 onChanged: (v) => setState(() => _count = v ?? 1),
               ),
             const SizedBox(height: 8),
@@ -189,7 +221,10 @@ class _ShareAyahSheetState extends State<_ShareAyahSheet> {
             const SizedBox(height: 4),
             SegmentedButton<int>(
               showSelectedIcon: false,
-              segments: [for (var i = 0; i < _styles.length; i++) ButtonSegment(value: i, label: Text(_styles[i].name))],
+              segments: [
+                for (var i = 0; i < _styles.length; i++)
+                  ButtonSegment(value: i, label: Text(_styles[i].name)),
+              ],
               selected: {_style},
               onSelectionChanged: (s) => setState(() => _style = s.first),
             ),
@@ -202,7 +237,10 @@ class _ShareAyahSheetState extends State<_ShareAyahSheet> {
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               ),
             Row(
               children: [

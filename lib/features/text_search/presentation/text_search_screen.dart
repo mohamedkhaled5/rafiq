@@ -19,11 +19,14 @@ class TextSearchScreen extends StatelessWidget {
         textDirection: TextDirection.rtl,
         child: Scaffold(
           appBar: AppBar(
- actions: [ const HelpButton(helpKey: 'text_search') ],
+            actions: [const HelpButton(helpKey: 'text_search')],
 
             title: const Text('بحث في التفسير والمعاني'),
             bottom: const TabBar(
-              tabs: [Tab(text: 'معاني الكلمات'), Tab(text: 'التفسير')],
+              tabs: [
+                Tab(text: 'معاني الكلمات'),
+                Tab(text: 'التفسير'),
+              ],
             ),
           ),
           body: const TabBarView(children: [_MeaningsTab(), _TafsirTab()]),
@@ -47,7 +50,10 @@ List<InlineSpan> _highlight(String original, String query, TextStyle base) {
     TextSpan(text: original.substring(0, from), style: base),
     TextSpan(
       text: original.substring(from, to),
-      style: base.copyWith(fontWeight: FontWeight.bold, backgroundColor: const Color(0x55FFC107)),
+      style: base.copyWith(
+        fontWeight: FontWeight.bold,
+        backgroundColor: const Color(0x55FFC107),
+      ),
     ),
     TextSpan(text: original.substring(to), style: base),
   ];
@@ -58,7 +64,9 @@ String _snippet(String original, String query) {
   final n = ArabicNorm.full(original);
   final at = n.text.indexOf(q);
   if (at < 0 || original.length <= 220) {
-    return original.length <= 220 ? original : '${original.substring(0, 220)}...';
+    return original.length <= 220
+        ? original
+        : '${original.substring(0, 220)}...';
   }
   final center = n.map[at];
   var start = center - 90;
@@ -93,7 +101,8 @@ class _MeaningsTab extends StatefulWidget {
   State<_MeaningsTab> createState() => _MeaningsTabState();
 }
 
-class _MeaningsTabState extends State<_MeaningsTab> with _AyahLookup<_MeaningsTab> {
+class _MeaningsTabState extends State<_MeaningsTab>
+    with _AyahLookup<_MeaningsTab> {
   final _controller = TextEditingController();
   List<MeaningHit> _hits = const [];
   String _query = '';
@@ -117,7 +126,10 @@ class _MeaningsTabState extends State<_MeaningsTab> with _AyahLookup<_MeaningsTa
     final q = _controller.text.trim();
     if (q.isEmpty) return;
     setState(() => _busy = true);
-    final hits = await TextSearchData.searchMeanings(q, inMeaningToo: _inMeaning);
+    final hits = await TextSearchData.searchMeanings(
+      q,
+      inMeaningToo: _inMeaning,
+    );
     if (!mounted) return;
     setState(() {
       _hits = hits;
@@ -142,7 +154,10 @@ class _MeaningsTabState extends State<_MeaningsTab> with _AyahLookup<_MeaningsTa
             decoration: InputDecoration(
               hintText: 'اكتب كلمة (من غير تشكيل)',
               border: const OutlineInputBorder(),
-              suffixIcon: IconButton(icon: const Icon(Icons.search), onPressed: _run),
+              suffixIcon: IconButton(
+                icon: const Icon(Icons.search),
+                onPressed: _run,
+              ),
             ),
           ),
         ),
@@ -170,23 +185,36 @@ class _MeaningsTabState extends State<_MeaningsTab> with _AyahLookup<_MeaningsTa
               ? const Center(child: CircularProgressIndicator())
               : ListView.separated(
                   itemCount: shown.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (_, i) {
                     final h = shown[i];
                     const base = TextStyle(fontSize: 16, height: 1.6);
                     return ListTile(
                       onTap: () => openPage(h.global),
                       title: Text.rich(
-                        TextSpan(children: _highlight(h.phrase, _query, base.copyWith(fontSize: 18))),
+                        TextSpan(
+                          children: _highlight(
+                            h.phrase,
+                            _query,
+                            base.copyWith(fontSize: 18),
+                          ),
+                        ),
                         textDirection: TextDirection.rtl,
                       ),
                       subtitle: Text.rich(
                         TextSpan(
                           children: [
-                            ..._highlight(h.meaning, h.inPhrase ? '' : _query, base),
+                            ..._highlight(
+                              h.meaning,
+                              h.inPhrase ? '' : _query,
+                              base,
+                            ),
                             TextSpan(
                               text: '\n${ref(h.global)}  •  ${h.book}',
-                              style: const TextStyle(fontSize: 12, color: Colors.grey),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey,
+                              ),
                             ),
                           ],
                         ),
@@ -275,10 +303,19 @@ class _TafsirTabState extends State<_TafsirTab> with _AyahLookup<_TafsirTab> {
             padding: const EdgeInsets.all(16),
             children: [
               Text(a.text, style: const TextStyle(fontSize: 20, height: 1.9)),
-              Text('${ref(global)}  •  ${t.name}', style: const TextStyle(color: Colors.grey)),
+              Text(
+                '${ref(global)}  •  ${t.name}',
+                style: const TextStyle(color: Colors.grey),
+              ),
               const Divider(),
               SelectableText.rich(
-                TextSpan(children: _highlight(text, _query, const TextStyle(fontSize: 17, height: 1.9))),
+                TextSpan(
+                  children: _highlight(
+                    text,
+                    _query,
+                    const TextStyle(fontSize: 17, height: 1.9),
+                  ),
+                ),
               ),
               const SizedBox(height: 12),
               FilledButton(
@@ -342,7 +379,10 @@ class _TafsirTabState extends State<_TafsirTab> with _AyahLookup<_TafsirTab> {
             decoration: InputDecoration(
               hintText: 'اكتب كلمة أو جملة (من غير تشكيل)',
               border: const OutlineInputBorder(),
-              suffixIcon: IconButton(icon: const Icon(Icons.search), onPressed: _run),
+              suffixIcon: IconButton(
+                icon: const Icon(Icons.search),
+                onPressed: _run,
+              ),
             ),
           ),
         ),
@@ -373,7 +413,7 @@ class _TafsirTabState extends State<_TafsirTab> with _AyahLookup<_TafsirTab> {
               ? const SizedBox.shrink()
               : ListView.separated(
                   itemCount: shown.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (_, i) {
                     final g = shown[i];
                     final a = quran!.ayahs[g - 1];

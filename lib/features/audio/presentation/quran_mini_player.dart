@@ -141,42 +141,44 @@ class QuranMiniPlayerState extends State<QuranMiniPlayer> {
     }
     if (_current < 6236) _playAyah(_current + 1);
   }
+
+  void _applyChoice(_RepeatChoice c) {
+    _rangeStart = c.from;
+    _rangeEnd = c.to;
+    _repeatTotal = c.count;
+    _repeatDone = 0;
+    _rangeEnabled = true;
+  }
+
   Future<void> _repeatCurrentAyah() async {
-    final total = await showDialog<int>(
+    final choice = await showDialog<_RepeatChoice>(
       context: context,
       barrierDismissible: true,
-      builder: (_) => const _RepeatAyahDialog(),
+      builder: (_) => _RepeatDialog(
+        title: 'تكرار الآية الحالية',
+        fixedGlobal: _current,
+        initialCount: 5,
+      ),
     );
-    if (!mounted || total == null) return;
-    setState(() {
-      _rangeStart = _current;
-      _rangeEnd = _current;
-      _repeatTotal = total;
-      _repeatDone = 0;
-      _rangeEnabled = true;
-    });
-    await _playAyah(_current);
+    if (!mounted || choice == null) return;
+    setState(() => _applyChoice(choice));
+    await _playAyah(choice.from);
   }
 
   Future<void> _configureRepeat() async {
-    final result = await showDialog<List<int>>(
+    final choice = await showDialog<_RepeatChoice>(
       context: context,
       barrierDismissible: true,
-      builder: (_) => _RepeatRangeDialog(
+      builder: (_) => _RepeatDialog(
+        title: 'تكرار نطاق الآيات',
         initialStart: _rangeStart,
         initialEnd: _rangeEnd,
         initialCount: _repeatTotal,
       ),
     );
-    if (!mounted || result == null) return;
-    setState(() {
-      _rangeStart = result[0];
-      _rangeEnd = result[1];
-      _repeatTotal = result[2];
-      _repeatDone = 0;
-      _rangeEnabled = true;
-    });
-    await _playAyah(result[0]);
+    if (!mounted || choice == null) return;
+    setState(() => _applyChoice(choice));
+    await _playAyah(choice.from);
   }
 
   @override
@@ -249,71 +251,34 @@ class _AyahJumpDialogState extends State<_AyahJumpDialog> {
   );
 }
 
-class _RepeatAyahDialog extends StatefulWidget {
-  const _RepeatAyahDialog();
-
-  @override
-  State<_RepeatAyahDialog> createState() => _RepeatAyahDialogState();
+class _RepeatChoice {
+  const _RepeatChoice(this.from, this.to, this.count);
+  final int from, to, count;
 }
 
-class _RepeatAyahDialogState extends State<_RepeatAyahDialog> {
-  late final TextEditingController _countController;
+const int _maxRepeatCount = 100;
 
-  @override
-  void initState() {
-    super.initState();
-    _countController = TextEditingController(text: '5');
-  }
-
-  @override
-  void dispose() {
-    _countController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: const Text('تكرار الآية الحالية'),
-        content: TextField(
-          controller: _countController,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'عدد مرات التكرار'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final value = int.tryParse(_countController.text);
-              if (value != null && value >= 1 && value <= 100) {
-                Navigator.pop(context, value);
-              }
-            },
-            child: const Text('بدء التكرار'),
-          ),
-        ],
-      );
-}
-
-class _RepeatRangeDialog extends StatefulWidget {
-  const _RepeatRangeDialog({
-    required this.initialStart,
-    required this.initialEnd,
+/// One dialog for both "repeat this ayah" (fixedGlobal) and "repeat a range".
+class _RepeatDialog extends StatefulWidget {
+  const _RepeatDialog({
+    required this.title,
     required this.initialCount,
+    this.fixedGlobal,
+    this.initialStart = 1,
+    this.initialEnd = 1,
   });
 
+  final String title;
+  final int initialCount;
+  final int? fixedGlobal;
   final int initialStart;
   final int initialEnd;
-  final int initialCount;
 
   @override
-  State<_RepeatRangeDialog> createState() => _RepeatRangeDialogState();
+  State<_RepeatDialog> createState() => _RepeatDialogState();
 }
 
-class _RepeatRangeDialogState extends State<_RepeatRangeDialog> {
+class _RepeatDialogState extends State<_RepeatDialog> {
   static const _surahCounts = [
     7, 286, 200, 176, 120, 165, 206, 75, 129, 109, 123, 111, 43, 52, 99,
     128, 111, 110, 98, 135, 112, 78, 118, 64, 77, 227, 93, 88, 69, 60,
@@ -327,6 +292,9 @@ class _RepeatRangeDialogState extends State<_RepeatRangeDialog> {
   late final TextEditingController _fromController;
   late final TextEditingController _toController;
   late final TextEditingController _countController;
+  String? _error;
+
+  bool get _single => widget.fixedGlobal != null;
 
   @override
   void initState() {
@@ -348,15 +316,11 @@ class _RepeatRangeDialogState extends State<_RepeatRangeDialog> {
   }
 
   static int? _globalFromInput(String value) {
-    final match = RegExp(r'^\s*(\d{1,3})\s*[:：]\s*(\d{1,3})\s*$')
-        .firstMatch(value);
+    final match = RegExp(r'^\s*(\d{1,3})\s*[:：]\s*(\d{1,3})\s*$').firstMatch(value);
     if (match == null) return null;
     final surah = int.parse(match.group(1)!);
     final ayah = int.parse(match.group(2)!);
-    if (surah < 1 ||
-        surah > 114 ||
-        ayah < 1 ||
-        ayah > _surahCounts[surah - 1]) {
+    if (surah < 1 || surah > 114 || ayah < 1 || ayah > _surahCounts[surah - 1]) {
       return null;
     }
     var global = ayah;
@@ -374,55 +338,70 @@ class _RepeatRangeDialogState extends State<_RepeatRangeDialog> {
     super.dispose();
   }
 
+  void _submit() {
+    var from = widget.fixedGlobal ?? 0;
+    var to = from;
+    if (!_single) {
+      final f = _globalFromInput(_fromController.text);
+      final t = _globalFromInput(_toController.text);
+      if (f == null || t == null) {
+        setState(() => _error = 'اكتب الآية بالشكل ده: رقم السورة:رقم الآية، مثال 2:10');
+        return;
+      }
+      if (t < f) {
+        setState(() => _error = 'آية النهاية لازم تكون بعد آية البداية.');
+        return;
+      }
+      from = f;
+      to = t;
+    }
+    final c = int.tryParse(_countController.text.trim());
+    if (c == null || c < 1 || c > _maxRepeatCount) {
+      setState(() => _error = 'أقصى عدد للتكرار $_maxRepeatCount مرة، وأقل حاجة مرة واحدة.');
+      return;
+    }
+    Navigator.pop(context, _RepeatChoice(from, to, c));
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('تكرار نطاق الآيات'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _fromController,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'من (رقم السورة:رقم الآية) مثال 2:10',
+        title: Text(widget.title),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!_single) ...[
+                TextField(
+                  controller: _fromController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'من (رقم السورة:رقم الآية) مثال 2:10'),
+                ),
+                TextField(
+                  controller: _toController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'إلى (رقم السورة:رقم الآية) مثال 2:20'),
+                ),
+                const SizedBox(height: 12),
+              ],
+              TextField(
+                controller: _countController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'عدد مرات التكرار',
+                  helperText: 'أقصى حد $_maxRepeatCount مرة',
+                ),
               ),
-            ),
-            TextField(
-              controller: _toController,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'إلى (رقم السورة:رقم الآية) مثال 2:20',
-              ),
-            ),
-            TextField(
-              controller: _countController,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'عدد مرات التكرار'),
-            ),
-          ],
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                ),
+            ],
+          ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final from = _globalFromInput(_fromController.text);
-              final to = _globalFromInput(_toController.text);
-              final count = int.tryParse(_countController.text);
-              if (from == null ||
-                  to == null ||
-                  count == null ||
-                  to < from ||
-                  count < 1 ||
-                  count > 100) {
-                return;
-              }
-              Navigator.pop(context, [from, to, count]);
-            },
-            child: const Text('حفظ'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          FilledButton(onPressed: _submit, child: Text(_single ? 'بدء التكرار' : 'حفظ')),
         ],
       );
 }

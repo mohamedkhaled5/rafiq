@@ -8,7 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qvp_flutter/qvp_flutter.dart';
 
-import '../lib/main.dart';
+import 'package:qvp_flutter_example/main.dart';
 
 void main() {
   testWidgets('open page 1, tap a word, and the app highlights it', (

@@ -113,7 +113,9 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
     final from = int.tryParse(_fromPage.text.trim()) ?? 0;
     final to = int.tryParse(_toPage.text.trim()) ?? 0;
     if (from < 1 || to > 604 || from > to) {
-      throw StateError('نطاق الصفحات غير صحيح: من 1 إلى 604، وصفحة البداية قبل صفحة النهاية.');
+      throw StateError(
+        'نطاق الصفحات غير صحيح: من 1 إلى 604، وصفحة البداية قبل صفحة النهاية.',
+      );
     }
     return repository.getPageRange(from, to);
   }
@@ -134,26 +136,36 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
         }
         for (var i = 0; i < _manualRanges.length; i++) {
           final range = _manualRanges[i];
-          final startAyahs = await ref.read(examQuranRepositoryProvider).getSurah(range.startSurah);
+          final startAyahs = await ref
+              .read(examQuranRepositoryProvider)
+              .getSurah(range.startSurah);
           final endAyahs = range.startSurah == range.endSurah
               ? startAyahs
-              : await ref.read(examQuranRepositoryProvider).getSurah(range.endSurah);
-          final start = startAyahs.where((a) => a.numberInSurah == range.startAyah).firstOrNull;
-          final end = endAyahs.where((a) => a.numberInSurah == range.endAyah).firstOrNull;
+              : await ref
+                    .read(examQuranRepositoryProvider)
+                    .getSurah(range.endSurah);
+          final start = startAyahs
+              .where((a) => a.numberInSurah == range.startAyah)
+              .firstOrNull;
+          final end = endAyahs
+              .where((a) => a.numberInSurah == range.endAyah)
+              .firstOrNull;
           if (start == null || end == null || start.number > end.number) {
             throw StateError('السؤال ${i + 1}: نطاق الآيات غير صحيح.');
           }
-          questions.add(ExamQuestion(
-            order: i + 1,
-            startGlobalAyah: start.number,
-            endGlobalAyah: end.number,
-            startSurah: start.surahNumber,
-            startAyah: start.numberInSurah,
-            endSurah: end.surahNumber,
-            endAyah: end.numberInSurah,
-            startText: start.text,
-            endText: end.text,
-          ));
+          questions.add(
+            ExamQuestion(
+              order: i + 1,
+              startGlobalAyah: start.number,
+              endGlobalAyah: end.number,
+              startSurah: start.surahNumber,
+              startAyah: start.numberInSurah,
+              endSurah: end.surahNumber,
+              endAyah: end.numberInSurah,
+              startText: start.text,
+              endText: end.text,
+            ),
+          );
         }
       } else {
         final range = await _loadScope();
@@ -161,14 +173,15 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
         final targetLines = int.tryParse(_lines.text.trim()) ?? 0;
         if (targetLines < 1) throw StateError('اكتب عدد أسطر صحيح (مثلا 10).');
         // Real printed line positions come from the QVP page files, cached locally.
-        final lineTable = await MushafLineLoader(ref.read(databaseProvider)).loadForRange(
-          range,
-          onProgress: (done, total) {
-            if (!mounted) return;
-            if (done != total && done % 5 != 0) return;
-            setState(() => _progress = 'تجهيز أسطر المصحف: $done/$total');
-          },
-        );
+        final lineTable = await MushafLineLoader(ref.read(databaseProvider))
+            .loadForRange(
+              range,
+              onProgress: (done, total) {
+                if (!mounted) return;
+                if (done != total && done % 5 != 0) return;
+                setState(() => _progress = 'تجهيز أسطر المصحف: $done/$total');
+              },
+            );
         if (mounted) setState(() => _progress = null);
         final result = TypedExamBuilder().build(
           range: range,
@@ -180,15 +193,20 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
         );
         questions.addAll(result.questions);
         final multiM = (int.tryParse(_models.text.trim()) ?? 1) > 1;
-        final notes = <String>[for (final n in result.notes) multiM ? 'النموذج 1 - $n' : n];
+        final notes = <String>[
+          for (final n in result.notes) multiM ? 'النموذج 1 - $n' : n,
+        ];
         // Switch off: later models avoid the first ayah of every question
         // already used in this batch.
-        final usedStarts = <int>{for (final q in result.questions) q.startGlobalAyah};
+        final usedStarts = <int>{
+          for (final q in result.questions) q.startGlobalAyah,
+        };
         var unavoidable = 0;
         // More models: the same settings, built again (each one is random).
         // Repeated questions between models are allowed.
         final modelCount = int.tryParse(_models.text.trim()) ?? 1;
-        if (modelCount < 1 || modelCount > 20) throw StateError('عدد النماذج من 1 إلى 20.');
+        if (modelCount < 1 || modelCount > 20)
+          throw StateError('عدد النماذج من 1 إلى 20.');
         for (var m = 1; m < modelCount; m++) {
           final next = TypedExamBuilder().build(
             range: range,
@@ -207,24 +225,33 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
           }
         }
         if (!_allowRepeats && unavoidable > 0) {
-          repeatWarning = 'النطاق صغير: لم أتمكن من منع التكرار بالكامل بين النماذج. تكرر $unavoidable سؤال (نفس آية البداية). وسّع النطاق أو قلّل عدد الأسئلة أو عدد النماذج.';
+          repeatWarning =
+              'النطاق صغير: لم أتمكن من منع التكرار بالكامل بين النماذج. تكرر $unavoidable سؤال (نفس آية البداية). وسّع النطاق أو قلّل عدد الأسئلة أو عدد النماذج.';
           notes.insert(0, 'تنبيه: $repeatWarning');
         }
         _notes = notes;
       }
 
       final baseId = DateTime.now().microsecondsSinceEpoch;
-      final title = _title.text.trim().isEmpty ? 'اختبار تسميع القرآن' : _title.text.trim();
+      final title = _title.text.trim().isEmpty
+          ? 'اختبار تسميع القرآن'
+          : _title.text.trim();
       ExamRecord makeRecord(int index, List<ExamQuestion> qs) => ExamRecord(
-            id: index == 0 ? baseId.toString() : '${baseId}_$index',
-            title: title,
-            mode: widget.manual ? ExamCreationMode.manual : ExamCreationMode.balancedRandom,
-            scopeLabel: widget.manual ? 'اختيار يدوي' : _scopeLabel(),
-            questions: qs,
-            createdAt: DateTime.now(),
-          );
+        id: index == 0 ? baseId.toString() : '${baseId}_$index',
+        title: title,
+        mode: widget.manual
+            ? ExamCreationMode.manual
+            : ExamCreationMode.balancedRandom,
+        scopeLabel: widget.manual ? 'اختيار يدوي' : _scopeLabel(),
+        questions: qs,
+        createdAt: DateTime.now(),
+      );
       final exam = makeRecord(0, questions);
-      final models = [exam, for (var i = 0; i < extraModels.length; i++) makeRecord(i + 1, extraModels[i])];
+      final models = [
+        exam,
+        for (var i = 0; i < extraModels.length; i++)
+          makeRecord(i + 1, extraModels[i]),
+      ];
       if (!mounted) return;
       if (repeatWarning != null) {
         await showDialog<void>(
@@ -232,14 +259,26 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
           builder: (ctx) => AlertDialog(
             title: const Text('تنبيه: تكرار بين النماذج'),
             content: Text(repeatWarning!),
-            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('حسنًا'))],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('حسنًا'),
+              ),
+            ],
           ),
         );
         if (!mounted) return;
       }
-      await Navigator.push(context, MaterialPageRoute(
-        builder: (_) => ExamPreviewScreen(exam: exam, notes: _notes, models: models.length > 1 ? models : const []),
-      ));
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ExamPreviewScreen(
+            exam: exam,
+            notes: _notes,
+            models: models.length > 1 ? models : const [],
+          ),
+        ),
+      );
     } catch (e) {
       if (mounted) _message('تعذر إنشاء الاختبار: $e');
     } finally {
@@ -290,11 +329,14 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
     final last = _pageSurah[to];
     final where = first == null || last == null
         ? ''
-        : (first == last ? ' في سورة $first' : ' من سورة $first إلى سورة $last');
+        : (first == last
+              ? ' في سورة $first'
+              : ' من سورة $first إلى سورة $last');
     return '$count آية$where';
   }
 
-  Widget _pageField(TextEditingController controller, String label) => TextField(
+  Widget _pageField(TextEditingController controller, String label) =>
+      TextField(
         controller: controller,
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -309,16 +351,32 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final surahItems = _surahs.map((s) => DropdownMenuItem(value: s.number, child: Text('${s.number}. ${s.name}'))).toList();
+    final surahItems = _surahs
+        .map(
+          (s) => DropdownMenuItem(
+            value: s.number,
+            child: Text('${s.number}. ${s.name}'),
+          ),
+        )
+        .toList();
     return Scaffold(
-      appBar: AppBar(title: Text(widget.manual ? 'اختبار يدوي' : 'اختبار عشوائي'), actions: const [HelpButton(helpKey: 'exam_setup')]),
+      appBar: AppBar(
+        title: Text(widget.manual ? 'اختبار يدوي' : 'اختبار عشوائي'),
+        actions: const [HelpButton(helpKey: 'exam_setup')],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          TextField(controller: _title, decoration: const InputDecoration(labelText: 'اسم الاختبار')),
+          TextField(
+            controller: _title,
+            decoration: const InputDecoration(labelText: 'اسم الاختبار'),
+          ),
           const SizedBox(height: 16),
           if (!widget.manual) ...[
-            const Text('نطاق الاختبار', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Text(
+              'نطاق الاختبار',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
             SegmentedButton<int>(
               segments: const [
                 ButtonSegment(value: 0, label: Text('جزء')),
@@ -338,9 +396,15 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
             ),
             if (_scopeType == 0)
               DropdownButtonFormField<int>(
-                value: _scopeNumber,
+                initialValue: _scopeNumber,
                 decoration: const InputDecoration(labelText: 'الجزء'),
-                items: List.generate(30, (i) => DropdownMenuItem(value: i + 1, child: Text('الجزء ${i + 1}'))),
+                items: List.generate(
+                  30,
+                  (i) => DropdownMenuItem(
+                    value: i + 1,
+                    child: Text('الجزء ${i + 1}'),
+                  ),
+                ),
                 onChanged: (v) => setState(() => _scopeNumber = v ?? 1),
               ),
             if (_scopeType == 1) ...[
@@ -350,45 +414,58 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
                   child: Text('جارٍ تحميل قائمة السور...'),
                 )
               else ...[
-                Row(children: [
-                  Expanded(
-                    child: DropdownButtonFormField<int>(
-                      value: _fromSurah,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'من سورة'),
-                      items: surahItems,
-                      onChanged: (v) => setState(() {
-                        _fromSurah = v ?? 1;
-                        if (_toSurah < _fromSurah) _toSurah = _fromSurah;
-                      }),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _fromSurah,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'من سورة'),
+                        items: surahItems,
+                        onChanged: (v) => setState(() {
+                          _fromSurah = v ?? 1;
+                          if (_toSurah < _fromSurah) _toSurah = _fromSurah;
+                        }),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: DropdownButtonFormField<int>(
-                      value: _toSurah,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'إلى سورة'),
-                      items: surahItems,
-                      onChanged: (v) => setState(() => _toSurah = v ?? _fromSurah),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _toSurah,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'إلى سورة',
+                        ),
+                        items: surahItems,
+                        onChanged: (v) =>
+                            setState(() => _toSurah = v ?? _fromSurah),
+                      ),
                     ),
-                  ),
-                ]),
+                  ],
+                ),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Text(_surahRangeHint(), style: Theme.of(context).textTheme.bodySmall),
+                  child: Text(
+                    _surahRangeHint(),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
               ],
             ],
             if (_scopeType == 2) ...[
-              Row(children: [
-                Expanded(child: _pageField(_fromPage, 'من صفحة')),
-                const SizedBox(width: 8),
-                Expanded(child: _pageField(_toPage, 'إلى صفحة')),
-              ]),
+              Row(
+                children: [
+                  Expanded(child: _pageField(_fromPage, 'من صفحة')),
+                  const SizedBox(width: 8),
+                  Expanded(child: _pageField(_toPage, 'إلى صفحة')),
+                ],
+              ),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Text(_pageRangeHint(), style: Theme.of(context).textTheme.bodySmall),
+                child: Text(
+                  _pageRangeHint(),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ),
             ],
             if (_scopeType == 0) ...[
@@ -400,28 +477,47 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
                 subtitle: const Text('يشمل الأجزاء المحفوظة قبل الجزء المختار'),
               ),
               if (_cumulative) ...[
-                const Text('اتجاه الحفظ', style: TextStyle(fontWeight: FontWeight.bold)),
+                const Text(
+                  'اتجاه الحفظ',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
                 SegmentedButton<int>(
                   segments: const [
-                    ButtonSegment(value: 0, label: Text('من الفاتحة إلى الناس')),
-                    ButtonSegment(value: 1, label: Text('من الناس إلى الفاتحة')),
+                    ButtonSegment(
+                      value: 0,
+                      label: Text('من الفاتحة إلى الناس'),
+                    ),
+                    ButtonSegment(
+                      value: 1,
+                      label: Text('من الناس إلى الفاتحة'),
+                    ),
                   ],
                   selected: {_direction},
-                  onSelectionChanged: (v) => setState(() => _direction = v.first),
+                  onSelectionChanged: (v) =>
+                      setState(() => _direction = v.first),
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Text(_scopeLabel(), style: Theme.of(context).textTheme.bodySmall),
+                  child: Text(
+                    _scopeLabel(),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
               ],
             ],
-            TextField(controller: _count, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'عدد الأسئلة')),
+            TextField(
+              controller: _count,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'عدد الأسئلة'),
+            ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               value: _allowRepeats,
               onChanged: (v) => setState(() => _allowRepeats = v),
               title: const Text('السماح بتكرار الأسئلة بين النماذج'),
-              subtitle: const Text('مفعّل: ممكن يتكرر سؤال في أكثر من نموذج. مغلق: كل سؤال يظهر في نموذج واحد فقط (يُقارن بآية بداية السؤال). يعمل لما يكون عدد النماذج أكثر من 1.'),
+              subtitle: const Text(
+                'مفعّل: ممكن يتكرر سؤال في أكثر من نموذج. مغلق: كل سؤال يظهر في نموذج واحد فقط (يُقارن بآية بداية السؤال). يعمل لما يكون عدد النماذج أكثر من 1.',
+              ),
             ),
             TextField(
               controller: _models,
@@ -440,7 +536,10 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            const Text('أنواع الأسئلة', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Text(
+              'أنواع الأسئلة',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
             for (final t in ExamQuestionType.values)
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
@@ -455,11 +554,15 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
                 }),
               ),
           ] else ...[
-            const Text('أضف نطاق كل سؤال يدويًا', style: TextStyle(fontWeight: FontWeight.bold)),
+            const Text(
+              'أضف نطاق كل سؤال يدويًا',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
             for (var i = 0; i < _manualRanges.length; i++)
               _manualQuestionEditor(i, surahItems),
             OutlinedButton.icon(
-              onPressed: () => setState(() => _manualRanges.add(_ManualRange(1, 1, 1, 7))),
+              onPressed: () =>
+                  setState(() => _manualRanges.add(_ManualRange(1, 1, 1, 7))),
               icon: const Icon(Icons.add),
               label: const Text('إضافة سؤال'),
             ),
@@ -467,49 +570,79 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
           const SizedBox(height: 24),
           FilledButton.icon(
             onPressed: _busy ? null : _create,
-            icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.auto_awesome),
-            label: Text(_busy ? (_progress ?? 'جارٍ إنشاء الاختبار...') : 'إنشاء ومعاينة الاختبار'),
+            icon: _busy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.auto_awesome),
+            label: Text(
+              _busy
+                  ? (_progress ?? 'جارٍ إنشاء الاختبار...')
+                  : 'إنشاء ومعاينة الاختبار',
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _manualQuestionEditor(int index, List<DropdownMenuItem<int>> surahItems) {
+  Widget _manualQuestionEditor(
+    int index,
+    List<DropdownMenuItem<int>> surahItems,
+  ) {
     final q = _manualRanges[index];
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text('السؤال ${index + 1}', style: const TextStyle(fontWeight: FontWeight.bold))),
-            IconButton(onPressed: () => setState(() => _manualRanges.removeAt(index)), icon: const Icon(Icons.delete_outline)),
-          ]),
-          const Text('من سورة'),
-          DropdownButtonFormField<int>(
-            value: q.startSurah,
-            items: surahItems,
-            onChanged: (v) => setState(() { q.startSurah = v ?? 1; if (q.endSurah < q.startSurah) q.endSurah = q.startSurah; }),
-          ),
-          TextFormField(
-            initialValue: '${q.startAyah}',
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'رقم آية البداية'),
-            onChanged: (v) => q.startAyah = int.tryParse(v) ?? 0,
-          ),
-          const Text('إلى سورة'),
-          DropdownButtonFormField<int>(
-            value: q.endSurah,
-            items: surahItems,
-            onChanged: (v) => setState(() => q.endSurah = v ?? q.startSurah),
-          ),
-          TextFormField(
-            initialValue: '${q.endAyah}',
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'رقم آية النهاية'),
-            onChanged: (v) => q.endAyah = int.tryParse(v) ?? 0,
-          ),
-        ]),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'السؤال ${index + 1}',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () =>
+                      setState(() => _manualRanges.removeAt(index)),
+                  icon: const Icon(Icons.delete_outline),
+                ),
+              ],
+            ),
+            const Text('من سورة'),
+            DropdownButtonFormField<int>(
+              initialValue: q.startSurah,
+              items: surahItems,
+              onChanged: (v) => setState(() {
+                q.startSurah = v ?? 1;
+                if (q.endSurah < q.startSurah) q.endSurah = q.startSurah;
+              }),
+            ),
+            TextFormField(
+              initialValue: '${q.startAyah}',
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'رقم آية البداية'),
+              onChanged: (v) => q.startAyah = int.tryParse(v) ?? 0,
+            ),
+            const Text('إلى سورة'),
+            DropdownButtonFormField<int>(
+              initialValue: q.endSurah,
+              items: surahItems,
+              onChanged: (v) => setState(() => q.endSurah = v ?? q.startSurah),
+            ),
+            TextFormField(
+              initialValue: '${q.endAyah}',
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'رقم آية النهاية'),
+              onChanged: (v) => q.endAyah = int.tryParse(v) ?? 0,
+            ),
+          ],
+        ),
       ),
     );
   }

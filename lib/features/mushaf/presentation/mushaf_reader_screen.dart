@@ -82,9 +82,14 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     _initialize();
     WirdHooks.init();
     WirdStore.changes.addListener(_refreshWird);
-    OfflineQuranData.load().then((d) {
-      if (mounted) setState(() => _surahNames = {for (final s in d.surahs) s.number: s.name});
-    }).catchError((_) {});
+    OfflineQuranData.load()
+        .then((d) {
+          if (mounted)
+            setState(
+              () => _surahNames = {for (final s in d.surahs) s.number: s.name},
+            );
+        })
+        .catchError((_) {});
   }
 
   String _surahLabel(int n) {
@@ -271,7 +276,9 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       // The audio moved to another page while this page was loading.
       final pendingAudioPage = _pendingAudioPage;
       _pendingAudioPage = null;
-      if (pendingAudioPage != null && pendingAudioPage != _currentPage && mounted) {
+      if (pendingAudioPage != null &&
+          pendingAudioPage != _currentPage &&
+          mounted) {
         _goToPage(pendingAudioPage);
       }
     } catch (error, stack) {
@@ -316,7 +323,8 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       _selectedText = null;
       _selSurah = decoration.surah;
       _selAyah = decoration.ayah;
-      _selectedKey = 'السورة ${_surahLabel(decoration.surah)} • الآية ${decoration.ayah}';
+      _selectedKey =
+          'السورة ${_surahLabel(decoration.surah)} • الآية ${decoration.ayah}';
     });
     _audioPlayerKey.currentState?.selectAyahIfIdle(
       _globalAyahFromKey(decoration.surah, decoration.ayah),
@@ -393,7 +401,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     if (page == _currentPage && _page != null) {
       final parts = _pendingSearchKey!.split(':').map(int.parse).toList();
       final idx = _searchWordIndexes(parts, _pendingSearchLen);
-      if (idx.isNotEmpty)
+      if (idx.isNotEmpty) {
         _page!.highlight(
           T.words(idx),
           const QvpHighlightStyle(
@@ -403,6 +411,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
             ms: 180,
           ),
         );
+      }
       _pendingSearchKey = null;
     } else {
       _goToPage(page);
@@ -623,7 +632,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                   ? const Center(child: Text('لا توجد علامات مرجعية بعد'))
                   : ListView.separated(
                       itemCount: bookmarks.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      separatorBuilder: (_, _) => const Divider(height: 1),
                       itemBuilder: (context, index) {
                         final item = bookmarks[index];
                         final id = item['id']! as String;
@@ -838,7 +847,9 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               Icons.psychology_outlined,
               'وضع الحفظ (إخفاء وتسميع وتكرار)',
               () => nav.push(
-                MaterialPageRoute<void>(builder: (_) => const MemorizationScreen()),
+                MaterialPageRoute<void>(
+                  builder: (_) => const MemorizationScreen(),
+                ),
               ),
             ),
             _menuTile(
@@ -884,19 +895,15 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               _page == null ? null : _fitPage,
             ),
             _menuSection('عن التطبيق'),
-            _menuTile(
-              Icons.help_outline,
-              'اعرض شرح الصفحات تاني',
-              () async {
-                await HelpSeenStore.reset();
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('تمام. الشرح هيظهر تاني أول مرة تفتح كل صفحة.'),
-                  ),
-                );
-              },
-            ),
+            _menuTile(Icons.help_outline, 'اعرض شرح الصفحات تاني', () async {
+              await HelpSeenStore.reset();
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('تمام. الشرح هيظهر تاني أول مرة تفتح كل صفحة.'),
+                ),
+              );
+            }),
             _menuTile(
               Icons.info_outline,
               'المصادر',
@@ -1034,8 +1041,8 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                     _selectedWord = null;
                     _selectedText = null;
                     _selectedKey = null;
-      _selSurah = null;
-      _selAyah = null;
+                    _selSurah = null;
+                    _selAyah = null;
                   });
                 },
               ),
@@ -1319,8 +1326,9 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                       },
                       style: FilledButton.styleFrom(
                         backgroundColor: Theme.of(context).colorScheme.tertiary,
-                        foregroundColor:
-                            Theme.of(context).colorScheme.onTertiary,
+                        foregroundColor: Theme.of(context)
+                            .colorScheme
+                            .onTertiary,
                       ),
                       icon: const Icon(Icons.menu_book_outlined),
                       label: const Text('تفسير الآية كاملة'),
@@ -1379,14 +1387,14 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                   ),
                 ),
                 if (_wirdHere)
-                TextButton.icon(
-                  onPressed: _loading ? null : _finishPage,
-                  icon: const Icon(Icons.check_circle_outline, size: 18),
-                  label: const Text('خلصت الصفحة'),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+                  TextButton.icon(
+                    onPressed: _loading ? null : _finishPage,
+                    icon: const Icon(Icons.check_circle_outline, size: 18),
+                    label: const Text('خلصت الصفحة'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
                   ),
-                ),
               ],
             ),
             IconButton.filledTonal(
@@ -1411,7 +1419,12 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
 /// One tafsir edition in the sheet: reads the downloaded file at once; when not
 /// downloaded it loads this ayah live and shows it as soon as it arrives.
 class _TafsirTile extends StatefulWidget {
-  const _TafsirTile({super.key, required this.info, required this.global, required this.repo});
+  const _TafsirTile({
+    super.key,
+    required this.info,
+    required this.global,
+    required this.repo,
+  });
   final TafsirInfo info;
   final int global;
   final QuranRepository repo;
@@ -1432,27 +1445,49 @@ class _TafsirTileState extends State<_TafsirTile> {
   }
 
   Future<void> _load() async {
-    final local = await DownloadManager.instance.localTafsirText(widget.info.id, widget.global);
+    final local = await DownloadManager.instance.localTafsirText(
+      widget.info.id,
+      widget.global,
+    );
     if (local != null) {
-      if (mounted) setState(() { _text = local; _offline = true; });
+      if (mounted)
+        setState(() {
+          _text = local;
+          _offline = true;
+        });
       return;
     }
     try {
-      final a = await widget.repo.getAyah(widget.global, edition: widget.info.id);
+      final a = await widget.repo.getAyah(
+        widget.global,
+        edition: widget.info.id,
+      );
       if (mounted) setState(() => _text = a.text);
     } catch (_) {
-      if (mounted) setState(() => _error = 'تعذر تحميل هذا التفسير (تأكد من الإنترنت).');
+      if (mounted)
+        setState(() => _error = 'تعذر تحميل هذا التفسير (تأكد من الإنترنت).');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final title = Text(widget.info.name + (_offline ? '  (محمّل)' : ''), textDirection: TextDirection.rtl);
+    final title = Text(
+      widget.info.name + (_offline ? '  (محمّل)' : ''),
+      textDirection: TextDirection.rtl,
+    );
     if (_text == null) {
       return ListTile(
         title: title,
-        subtitle: _error == null ? null : Text(_error!, textDirection: TextDirection.rtl),
-        trailing: _error == null ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.error_outline),
+        subtitle: _error == null
+            ? null
+            : Text(_error!, textDirection: TextDirection.rtl),
+        trailing: _error == null
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.error_outline),
       );
     }
     return ExpansionTile(
@@ -1462,7 +1497,11 @@ class _TafsirTileState extends State<_TafsirTile> {
       children: [
         Padding(
           padding: const EdgeInsets.all(8),
-          child: SelectableText(_text!, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 18, height: 1.8)),
+          child: SelectableText(
+            _text!,
+            textDirection: TextDirection.rtl,
+            style: const TextStyle(fontSize: 18, height: 1.8),
+          ),
         ),
       ],
     );
