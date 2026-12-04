@@ -12,6 +12,7 @@ import 'package:rafiq/features/memorization/presentation/memorization_screen.dar
 import 'package:rafiq/features/share_ayah/presentation/share_ayah_sheet.dart';
 import 'package:rafiq/features/text_search/presentation/text_search_screen.dart';
 import 'package:rafiq/features/word_meanings/data/word_meanings_repository.dart';
+import 'package:rafiq/features/quran_tools/presentation/quran_tools_dialog.dart';
 import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
 
 import 'package:rafiq/features/mushaf/data/last_read_store.dart';
@@ -1270,6 +1271,22 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                   if (_selectedText != null && _meaningsFuture != null)
                     _buildWordMeaning(),
                   const SizedBox(height: 8),
+                  if (_selectedWord != null && hasAyah)
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        final w = _selectedWord!;
+                        Navigator.of(dctx).pop();
+                        showQuranToolsDialog(
+                          context,
+                          sura: w.surah,
+                          ayah: w.ayah,
+                          word: int.tryParse('${w.word}') ?? 0,
+                          wordText: w.text,
+                        );
+                      },
+                      icon: const Icon(Icons.rule_outlined),
+                      label: const Text('إعراب وتجويد وقراءات'),
+                    ),
                   if (_wirdHere && hasAyah)
                     OutlinedButton.icon(
                       onPressed: () {
