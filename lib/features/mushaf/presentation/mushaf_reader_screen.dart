@@ -10,7 +10,6 @@ import 'package:rafiq/features/search/presentation/mushaf_search_screen.dart';
 import 'package:rafiq/features/mutashabihat/presentation/mutashabihat_screen.dart';
 import 'package:rafiq/features/similar_ayat/presentation/similar_ayat_screen.dart';
 import 'package:rafiq/features/sources/presentation/sources_screen.dart';
-import 'package:rafiq/features/memorization/presentation/memorization_screen.dart';
 import 'package:rafiq/features/share_ayah/presentation/share_ayah_sheet.dart';
 import 'package:rafiq/features/word_meanings/data/word_meanings_repository.dart';
 import 'package:rafiq/features/quran_tools/presentation/quran_tools_dialog.dart';
@@ -21,7 +20,6 @@ import 'package:rafiq/features/mushaf/data/last_read_store.dart';
 import 'package:rafiq/features/wird/data/wird_hooks.dart';
 import 'package:rafiq/features/wird/data/wird_store.dart';
 import 'package:rafiq/features/wird/presentation/wird_mark.dart';
-import 'package:rafiq/features/wird/presentation/wird_screen.dart';
 import 'package:rafiq/features/mushaf/domain/page_navigation.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
@@ -784,10 +782,25 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   }
 
   /// يقفل الشريط الجانبي وبعدين ينفّذ الأمر (null يعني الزرار معطّل).
-  Widget _menuTile(IconData icon, String title, VoidCallback? action) {
+  Widget _menuTile(
+    IconData icon,
+    String title,
+    VoidCallback? action, {
+    String? trailing,
+  }) {
     return ListTile(
       leading: Icon(icon),
       title: Text(title),
+      trailing: trailing == null
+          ? null
+          : Text(
+              trailing,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFFB26A00),
+              ),
+            ),
       enabled: action != null,
       onTap: action == null
           ? null
@@ -795,6 +808,60 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               Navigator.of(context).pop();
               action();
             },
+    );
+  }
+
+  /// بطاقة مميزة لأساس التطبيق (المتشابهات والاختبارات).
+  Widget _featuredCard(IconData icon, String title, String subtitle, VoidCallback action) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      child: Material(
+        color: scheme.primary,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () {
+            Navigator.of(context).pop();
+            action();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: scheme.onPrimary.withValues(alpha: 0.18),
+                  child: Icon(icon, color: scheme.onPrimary),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          color: scheme.onPrimary,
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          color: scheme.onPrimary.withValues(alpha: 0.85),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_left, color: scheme.onPrimary),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -818,52 +885,36 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               ),
             ),
             const Divider(),
-            _menuSection('اسمع'),
-            _menuTile(
-              Icons.headphones_outlined,
-              'تلاوة السور كاملة',
-              () => nav.pushNamed('/surah-player'),
+            _featuredCard(
+              Icons.compare_arrows,
+              'المتشابهات',
+              'عبارات مكررة 100% في القرآن',
+              _openMutashabihat,
             ),
-            _menuTile(
-              Icons.download_for_offline_outlined,
-              'التحميلات (تفاسير وتلاوات بدون نت)',
-              () => nav.pushNamed('/downloads'),
+            _featuredCard(
+              Icons.join_inner,
+              'المتشابهات الجزئية',
+              'تشابه أقل من 100% بين الآيات',
+              _openSimilarAyat,
+            ),
+            _featuredCard(
+              Icons.quiz_outlined,
+              'اختبارات القرآن',
+              'اختبر نفسك وصدّر الورقة',
+              () => nav.pushNamed('/exams'),
             ),
             _menuSection('احفظ وراجع'),
             _menuTile(
               Icons.psychology_outlined,
               'وضع الحفظ (إخفاء وتسميع وتكرار)',
-              () => nav.push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const MemorizationScreen(),
-                ),
-              ),
-            ),
-            _menuTile(
-              Icons.compare_arrows,
-              'المتشابهات (عبارات مكررة 100%)',
-              _openMutashabihat,
-            ),
-            _menuTile(
-              Icons.compare_arrows,
-              'المتشابهات الجزئية (تشابه أقل من 100%)',
-              _openSimilarAyat,
+              null,
+              trailing: 'قريبا',
             ),
             _menuTile(
               Icons.event_available_outlined,
               'ورد القراءة والختمة',
-              () async {
-                final page = await nav.push<int>(
-                  MaterialPageRoute<int>(builder: (_) => const WirdScreen()),
-                );
-                if (page != null && mounted) _goToPage(page);
-              },
-            ),
-            _menuSection('اختبر'),
-            _menuTile(
-              Icons.quiz_outlined,
-              'اختبارات القرآن',
-              () => nav.pushNamed('/exams'),
+              null,
+              trailing: 'قريبا',
             ),
             _menuSection('أدوات الصفحة'),
             _menuTile(
@@ -876,16 +927,31 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               'حفظ الصفحة أو موضع الكلمة',
               _page == null || _bookmarkBusy ? null : _saveCurrentBookmark,
             ),
+            _menuTile(
+              Icons.help_outline,
+              'اعرض شرح الصفحات تاني',
+              () async {
+                await HelpSeenStore.reset();
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('تمام. الشرح هيظهر تاني أول مرة تفتح كل صفحة.'),
+                  ),
+                );
+              },
+            ),
+            _menuSection('اسمع'),
+            _menuTile(
+              Icons.headphones_outlined,
+              'تلاوة السور كاملة',
+              () => nav.pushNamed('/surah-player'),
+            ),
+            _menuTile(
+              Icons.download_for_offline_outlined,
+              'التحميلات (تفاسير وتلاوات بدون نت)',
+              () => nav.pushNamed('/downloads'),
+            ),
             _menuSection('عن التطبيق'),
-            _menuTile(Icons.help_outline, 'اعرض شرح الصفحات تاني', () async {
-              await HelpSeenStore.reset();
-              if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('تمام. الشرح هيظهر تاني أول مرة تفتح كل صفحة.'),
-                ),
-              );
-            }),
             _menuTile(
               Icons.info_outline,
               'المصادر',
