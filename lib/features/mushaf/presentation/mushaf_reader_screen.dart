@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +15,7 @@ import 'package:rafiq/features/share_ayah/presentation/share_ayah_sheet.dart';
 import 'package:rafiq/features/word_meanings/data/word_meanings_repository.dart';
 import 'package:rafiq/features/quran_tools/presentation/quran_tools_dialog.dart';
 import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
+import 'package:rafiq/features/mushaf/presentation/ayah_card_sheet.dart';
 
 import 'package:rafiq/features/mushaf/data/last_read_store.dart';
 import 'package:rafiq/features/wird/data/wird_hooks.dart';
@@ -770,6 +773,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
 
   @override
   void dispose() {
+    _holdTimer?.cancel();
     WirdStore.changes.removeListener(_refreshWird);
     _loadRequest++;
     _page?.dispose();
@@ -893,6 +897,73 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         ),
       ),
     );
+  }
+
+  /// مفتاح لكل صفحة علشان نقدر نمسح تظليل الكلمة بعد قفل البطاقة.
+  final Map<int, GlobalKey<QvpPageViewState>> _viewKeys = {};
+
+  // ضغط مطوّل بنقيسه إحنا (٤٢٠ ملي ثانية) علشان البطاقة تفتح والإصبع لسه نازل،
+  // من غير ما نستنى الباكدج لحد ما ترفع إيدك.
+  Timer? _holdTimer;
+  Offset? _holdStart;
+  bool _holdOpened = false;
+  bool _cardOpen = false;
+
+  void _cancelHold() {
+    _holdTimer?.cancel();
+    _holdTimer = null;
+  }
+
+  void _startHold(Offset position) {
+    _cancelHold();
+    _holdStart = position;
+    _holdTimer = Timer(const Duration(milliseconds: 420), () {
+      final start = _holdStart;
+      final page = _page;
+      if (!mounted || start == null || page == null || _loading || _cardOpen) {
+        return;
+      }
+      try {
+        final v = _viewController.toView(start);
+        final h = page.hitTestView(v.dx, v.dy, const QvpHitOptions(maxDistance: 24));
+        if (h == null || h.word < 0) return;
+        _holdOpened = true;
+        HapticFeedback.selectionClick();
+        _openCardFor(page.words[h.word]);
+      } catch (e) {
+        debugPrint('hold hit test failed: $e');
+      }
+    });
+  }
+
+  /// احتياطي: لو التوقيت بتاعنا ما اشتغلش، الباكدج بيبلّغ لما ترفع إيدك.
+  void _onLongSelect(List<int> indexes) {
+    final page = _page;
+    if (_holdOpened || indexes.isEmpty || page == null) return;
+    final sorted = [...indexes]..sort();
+    _openCardFor(page.words[sorted.first]);
+  }
+
+  Future<void> _openCardFor(QvpWordInfo w) async {
+    if (_cardOpen) return;
+    _cardOpen = true;
+    final word = int.tryParse('${w.word}') ?? 1;
+    final global = _globalAyahFromKey(w.surah, w.ayah);
+    _audioPlayerKey.currentState?.selectAyahIfIdle(global);
+    final shownPage = _currentPage;
+    try {
+      await showAyahCard(
+        context,
+        global: global,
+        word: word,
+        wirdHere: _wirdHere,
+        onAyahChanged: (g) => _audioPlayerKey.currentState?.selectAyahIfIdle(g),
+      );
+    } finally {
+      _cardOpen = false;
+    }
+    if (!mounted) return;
+    _viewKeys[shownPage]?.currentState?.clearSelection();
   }
 
   void _toggleBar() {
@@ -1055,6 +1126,12 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         Positioned.fill(
           child: Listener(
             onPointerDown: (event) {
+              _holdOpened = false;
+              if (_swipePointer == null) {
+                _startHold(event.localPosition);
+              } else {
+                _cancelHold();
+              }
               if (_swipePointer == null) {
                 _swipePointer = event.pointer;
                 _swipeStart = event.position;
@@ -1063,7 +1140,14 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                 _swipeStart = null;
               }
             },
+            onPointerMove: (event) {
+              final hs = _holdStart;
+              if (hs != null && (event.localPosition - hs).distance > 18) {
+                _cancelHold();
+              }
+            },
             onPointerUp: (event) {
+              _cancelHold();
               final start = _swipeStart;
               if (_swipePointer == event.pointer && start != null) {
                 final dx = event.position.dx - start.dx;
@@ -1087,13 +1171,17 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               _swipeStart = null;
             },
             onPointerCancel: (_) {
+              _cancelHold();
               _swipePointer = null;
               _swipeStart = null;
             },
             child: ColoredBox(
               color: const Color(0xFFECE8DD),
               child: QvpPageView(
-                key: ValueKey(_currentPage),
+                key: _viewKeys.putIfAbsent(
+                  _currentPage,
+                  () => GlobalKey<QvpPageViewState>(),
+                ),
                 page: _page!,
                 controller: _viewController,
                 layout: const QvpViewLayout(
@@ -1108,6 +1196,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                 onWordTap: (word, hit) => _toggleBar(),
                 onDecorationTap: (decoration, hit) => _toggleBar(),
                 onEmptyTap: _toggleBar,
+                onSelectionChanged: _onLongSelect,
               ),
             ),
           ),
