@@ -46,6 +46,9 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   /// الشريط السفلي ظاهر أول ما تفتح، والضغطة على الشاشة تخفيه وتظهره.
   bool _barVisible = true;
 
+  /// لوحة القارئ (المشغّل). بتتخبّى بـ Offstage علشان الصوت يفضل شغال.
+  bool _playerOpen = false;
+
   QvpEngine? _engine;
   QvpAtlas? _atlas;
   QvpPage? _page;
@@ -936,13 +939,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                       'الفهرس',
                       () => Navigator.of(context).pushNamed('/index'),
                     ),
-                    _barButton(Icons.headphones, 'القارئ', () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('لوحة القارئ جاية في الخطوة الجاية.'),
-                        ),
-                      );
-                    }),
+                    _barButton(
+                      Icons.headphones,
+                      'القارئ',
+                      () => setState(() => _playerOpen = !_playerOpen),
+                    ),
                   ],
                 ),
               ),
@@ -965,7 +966,40 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         children: [
           Expanded(child: _buildReader()),
           _buildBottomBar(),
-          QuranMiniPlayer(
+          // لوحة القارئ: Offstage بيخفيها من غير ما يقفل المشغّل، فالتلاوة
+          // تكمّل حتى لو قفلت اللوحة.
+          Offstage(
+            offstage: !_playerOpen,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Material(
+                  color: Theme.of(context).colorScheme.surfaceContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        const Text(
+                          'القارئ والتكرار',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: 'تحميل تلاوات',
+                          icon: const Icon(Icons.download_for_offline_outlined),
+                          onPressed: () =>
+                              Navigator.of(context).pushNamed('/downloads'),
+                        ),
+                        IconButton(
+                          tooltip: 'قفل',
+                          icon: const Icon(Icons.keyboard_arrow_down),
+                          onPressed: () => setState(() => _playerOpen = false),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                QuranMiniPlayer(
             key: _audioPlayerKey,
             startGlobalAyah: _page == null || _page!.ayahKeys().isEmpty
                 ? 1
@@ -974,6 +1008,9 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                     _page!.ayahKeys().first.$2,
                   ),
             onAyahChanged: _onAudioAyahChanged,
+          ),
+              ],
+            ),
           ),
           _buildPageControls(),
         ],
