@@ -150,30 +150,14 @@ class QuranMiniPlayerState extends State<QuranMiniPlayer> {
     _rangeEnabled = true;
   }
 
-  Future<void> _repeatCurrentAyah() async {
-    final choice = await showDialog<_RepeatChoice>(
-      context: context,
-      barrierDismissible: true,
-      builder: (_) => _RepeatDialog(
-        title: 'تكرار الآية الحالية',
-        fixedGlobal: _current,
-        initialCount: 5,
-      ),
-    );
-    if (!mounted || choice == null) return;
-    setState(() => _applyChoice(choice));
-    await _playAyah(choice.from);
-  }
-
   Future<void> _configureRepeat() async {
     final choice = await showDialog<_RepeatChoice>(
       context: context,
       barrierDismissible: true,
       builder: (_) => _RepeatDialog(
-        title: 'تكرار نطاق الآيات',
         initialStart: _rangeStart,
         initialEnd: _rangeEnd,
-        initialCount: _repeatTotal,
+        initialCount: _repeatTotal > 1 ? _repeatTotal : 5,
       ),
     );
     if (!mounted || choice == null) return;
@@ -195,8 +179,7 @@ class QuranMiniPlayerState extends State<QuranMiniPlayer> {
         IconButton(tooltip: 'الآية السابقة', onPressed: _current>1 ? () => _playAyah(_current-1) : null, icon: const Icon(Icons.skip_previous)),
         IconButton.filled(tooltip: _player.playing ? 'إيقاف مؤقت' : 'تشغيل', onPressed: _loading ? null : () => _player.playing ? _player.pause() : _playAyah(_current), icon: Icon(_loading ? Icons.hourglass_top : (_player.playing ? Icons.pause : Icons.play_arrow))),
         IconButton(tooltip: 'الآية التالية', onPressed: _current<6236 ? () => _playAyah(_current+1) : null, icon: const Icon(Icons.skip_next)),
-        IconButton(tooltip: 'تكرار الآية الحالية', onPressed: _repeatCurrentAyah, icon: const Icon(Icons.repeat_one)),
-        IconButton(tooltip: 'تكرار نطاق', onPressed: _configureRepeat, icon: Icon(Icons.repeat, color: _rangeEnabled ? Theme.of(context).colorScheme.primary : null)),
+        IconButton(tooltip: 'تكرار', onPressed: _configureRepeat, icon: Icon(Icons.repeat, color: _rangeEnabled ? Theme.of(context).colorScheme.primary : null)),
         const Spacer(),
         DropdownButton<double>(value: _speed, underline: const SizedBox.shrink(), items: [0.75,1.0,1.25,1.5,2.0].map((v)=>DropdownMenuItem(value:v,child:Text('${v}x'))).toList(), onChanged: (v) { if (v != null) { setState(()=>_speed=v); _player.setSpeed(v); } }),
       ]),
@@ -258,19 +241,16 @@ class _RepeatChoice {
 
 const int _maxRepeatCount = 100;
 
-/// One dialog for both "repeat this ayah" (fixedGlobal) and "repeat a range".
+/// One repeat dialog: pick the start and end ayah by surah name + ayah number,
+/// and how many times to repeat. Start = end repeats a single ayah.
 class _RepeatDialog extends StatefulWidget {
   const _RepeatDialog({
-    required this.title,
     required this.initialCount,
-    this.fixedGlobal,
-    this.initialStart = 1,
-    this.initialEnd = 1,
+    required this.initialStart,
+    required this.initialEnd,
   });
 
-  final String title;
   final int initialCount;
-  final int? fixedGlobal;
   final int initialStart;
   final int initialEnd;
 
@@ -279,30 +259,21 @@ class _RepeatDialog extends StatefulWidget {
 }
 
 class _RepeatDialogState extends State<_RepeatDialog> {
-  static const _surahCounts = [
-    7, 286, 200, 176, 120, 165, 206, 75, 129, 109, 123, 111, 43, 52, 99,
-    128, 111, 110, 98, 135, 112, 78, 118, 64, 77, 227, 93, 88, 69, 60,
-    34, 30, 73, 54, 45, 83, 182, 88, 75, 85, 54, 53, 89, 59, 37, 35,
-    38, 29, 18, 45, 60, 49, 62, 55, 78, 96, 29, 22, 24, 13, 14, 11,
-    11, 18, 12, 12, 30, 52, 52, 44, 28, 28, 20, 56, 40, 31, 50, 40,
-    46, 42, 29, 19, 36, 25, 22, 17, 19, 26, 30, 20, 15, 21, 11, 8,
-    8, 19, 5, 8, 8, 11, 11, 8, 3, 9, 5, 4, 7, 3, 6, 3, 5, 4, 5, 6,
-  ];
+  static const _surahCounts = [7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6];
 
-  late final TextEditingController _fromController;
-  late final TextEditingController _toController;
+  late int _fromSurah, _fromAyah, _toSurah, _toAyah;
   late final TextEditingController _countController;
   String? _error;
-
-  bool get _single => widget.fixedGlobal != null;
 
   @override
   void initState() {
     super.initState();
     final from = _surahAyah(widget.initialStart);
     final to = _surahAyah(widget.initialEnd);
-    _fromController = TextEditingController(text: '${from.$1}:${from.$2}');
-    _toController = TextEditingController(text: '${to.$1}:${to.$2}');
+    _fromSurah = from.$1;
+    _fromAyah = from.$2;
+    _toSurah = to.$1;
+    _toAyah = to.$2;
     _countController = TextEditingController(text: '${widget.initialCount}');
   }
 
@@ -315,45 +286,26 @@ class _RepeatDialogState extends State<_RepeatDialog> {
     return (114, 6);
   }
 
-  static int? _globalFromInput(String value) {
-    final match = RegExp(r'^\s*(\d{1,3})\s*[:：]\s*(\d{1,3})\s*$').firstMatch(value);
-    if (match == null) return null;
-    final surah = int.parse(match.group(1)!);
-    final ayah = int.parse(match.group(2)!);
-    if (surah < 1 || surah > 114 || ayah < 1 || ayah > _surahCounts[surah - 1]) {
-      return null;
-    }
-    var global = ayah;
+  static int _global(int surah, int ayah) {
+    var g = ayah;
     for (var i = 0; i < surah - 1; i++) {
-      global += _surahCounts[i];
+      g += _surahCounts[i];
     }
-    return global;
+    return g;
   }
 
   @override
   void dispose() {
-    _fromController.dispose();
-    _toController.dispose();
     _countController.dispose();
     super.dispose();
   }
 
   void _submit() {
-    var from = widget.fixedGlobal ?? 0;
-    var to = from;
-    if (!_single) {
-      final f = _globalFromInput(_fromController.text);
-      final t = _globalFromInput(_toController.text);
-      if (f == null || t == null) {
-        setState(() => _error = 'اكتب الآية بالشكل ده: رقم السورة:رقم الآية، مثال 2:10');
-        return;
-      }
-      if (t < f) {
-        setState(() => _error = 'آية النهاية لازم تكون بعد آية البداية.');
-        return;
-      }
-      from = f;
-      to = t;
+    final from = _global(_fromSurah, _fromAyah);
+    final to = _global(_toSurah, _toAyah);
+    if (to < from) {
+      setState(() => _error = 'آية النهاية لازم تكون بعد آية البداية.');
+      return;
     }
     final c = int.tryParse(_countController.text.trim());
     if (c == null || c < 1 || c > _maxRepeatCount) {
@@ -363,26 +315,67 @@ class _RepeatDialogState extends State<_RepeatDialog> {
     Navigator.pop(context, _RepeatChoice(from, to, c));
   }
 
+  Widget _picker(String label, int surah, int ayah, void Function(int, int) onChanged) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+        Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: DropdownButton<int>(
+                isExpanded: true,
+                value: surah,
+                items: [
+                  for (var i = 1; i <= 114; i++)
+                    DropdownMenuItem(value: i, child: Text('$i • ${_AyahJumpDialogState.names[i - 1]}')),
+                ],
+                onChanged: (v) {
+                  if (v == null) return;
+                  onChanged(v, ayah.clamp(1, _surahCounts[v - 1]).toInt());
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 2,
+              child: DropdownButton<int>(
+                isExpanded: true,
+                value: ayah,
+                items: [
+                  for (var a = 1; a <= _surahCounts[surah - 1]; a++)
+                    DropdownMenuItem(value: a, child: Text('آية $a')),
+                ],
+                onChanged: (v) {
+                  if (v != null) onChanged(surah, v);
+                },
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: Text(widget.title),
+        title: const Text('تكرار'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (!_single) ...[
-                TextField(
-                  controller: _fromController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'من (رقم السورة:رقم الآية) مثال 2:10'),
-                ),
-                TextField(
-                  controller: _toController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'إلى (رقم السورة:رقم الآية) مثال 2:20'),
-                ),
-                const SizedBox(height: 12),
-              ],
+              _picker('من', _fromSurah, _fromAyah, (s, a) => setState(() {
+                    _fromSurah = s;
+                    _fromAyah = a;
+                    _error = null;
+                  })),
+              const SizedBox(height: 8),
+              _picker('إلى', _toSurah, _toAyah, (s, a) => setState(() {
+                    _toSurah = s;
+                    _toAyah = a;
+                    _error = null;
+                  })),
               TextField(
                 controller: _countController,
                 keyboardType: TextInputType.number,
@@ -401,7 +394,7 @@ class _RepeatDialogState extends State<_RepeatDialog> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-          FilledButton(onPressed: _submit, child: Text(_single ? 'بدء التكرار' : 'حفظ')),
+          FilledButton(onPressed: _submit, child: const Text('بدء التكرار')),
         ],
       );
 }
