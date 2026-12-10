@@ -3,15 +3,21 @@
 // - مابيوقفش القارئ ومابيعرضش أي رسالة خطأ، ولو النت قطع بيسكت ويكمل بعدين.
 // - بيكمل من حيث وقف: الملفات اللي اتنزلت بتتخطى، فقفل التطبيق في النص مش مشكلة.
 // - بينزل 114 سورة لكل نوع، وبينتظر شوية بين كل طلب علشان ميبقاش تقيل عليهم.
+// - بيسجّل نفسه في DownloadManager، فبيبان في صفحة «التحميلات الحالية»
+//   بنسبته، وينفع يتوقف من «إيقاف الكل».
 
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:rafiq/features/downloads/data/download_manager.dart';
 import 'package:rafiq/features/quran_tools/data/quran_tools_api.dart';
 import 'package:rafiq/features/quran_tools/data/quran_tools_store.dart';
 
 class QuranToolsDownloader {
   static bool _running = false;
+
+  /// المفتاح اللي التحميل ده بيتسجل بيه في مدير التحميلات.
+  static const String taskId = 'qt:ierab-tajweed';
 
   /// نص الحالة اللي بيتعرض في شاشة المصادر بس.
   static final ValueNotifier<String> status = ValueNotifier<String>('لسه بيبدأ');
@@ -22,25 +28,43 @@ class QuranToolsDownloader {
   static Future<void> start() async {
     if (_running) return;
     _running = true;
+    final manager = DownloadManager.instance;
+    manager.trackExternal(
+      id: taskId,
+      group: DownloadGroup.quranTools,
+      title: 'الإعراب والتجويد',
+      subtitle: '114 سورة • بيبدأ',
+    );
     try {
-      await _run();
+      await _run(manager);
     } catch (error) {
       debugPrint('QuranToolsDownloader: $error');
+      manager.finishExternal(taskId);
     } finally {
       _running = false;
     }
   }
 
-  static Future<void> _run() async {
+  static Future<void> _run(DownloadManager manager) async {
     var ready = 0;
     var failuresInARow = 0;
+    var stopped = false;
     for (var sura = 1; sura <= totalSuras; sura++) {
+      if (manager.isCancelRequested(taskId)) {
+        stopped = true;
+        break;
+      }
       final hasIerab =
           await QuranToolsStore.hasSura(QuranToolsStore.ierab, sura);
       final hasTajweed =
           await QuranToolsStore.hasSura(QuranToolsStore.tajweed, sura);
       if (hasIerab && hasTajweed) {
         ready++;
+        manager.updateExternal(
+          taskId,
+          progress: ready / totalSuras,
+          subtitle: 'سورة $ready من $totalSuras',
+        );
         continue;
       }
       if (!hasIerab) {
@@ -59,12 +83,24 @@ class QuranToolsDownloader {
           await QuranToolsStore.hasSura(QuranToolsStore.tajweed, sura);
       if (doneIerab && doneTajweed) ready++;
       status.value = 'بينزل ($ready من $totalSuras سورة)';
+      manager.updateExternal(
+        taskId,
+        progress: ready / totalSuras,
+        subtitle: 'سورة $ready من $totalSuras',
+      );
       if (failuresInARow >= 6) {
         status.value = 'هيكمل لما النت يرجع';
+        manager.finishExternal(taskId, error: 'هيكمل لما النت يرجع');
         return;
       }
     }
+    if (stopped) {
+      status.value = 'اتوقف';
+      manager.finishExternal(taskId);
+      return;
+    }
     status.value = ready >= totalSuras ? 'جاهز' : 'ناقص $ready من $totalSuras';
+    manager.finishExternal(taskId);
   }
 
   static Future<bool> _fetchSura(String kind, int sura) async {
