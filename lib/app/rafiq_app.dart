@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:rafiq/features/downloads/presentation/current_downloads_screen.dart';
 import 'package:rafiq/features/downloads/presentation/downloads_screen.dart';
 import 'package:rafiq/features/exams/presentation/exams_home_screen.dart';
 import 'package:rafiq/features/mushaf/presentation/mushaf_reader_screen.dart';
@@ -23,7 +24,9 @@ class RafiqApp extends StatelessWidget {
       '/index': (_) => const IndexScreen(),
       '/exams': (_) => const ExamsHomeScreen(),
       '/downloads': (_) => const DownloadsScreen(),
+      '/current-downloads': (_) => const CurrentDownloadsScreen(),
       '/surah-player': (_) => const SurahPlayerScreen(),
     },
   );
 }
+

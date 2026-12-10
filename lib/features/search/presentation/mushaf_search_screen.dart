@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
 import 'package:rafiq/features/search/data/mushaf_search_index.dart';
+import 'package:rafiq/features/downloads/presentation/download_progress.dart';
 import 'package:rafiq/features/text_search/presentation/text_search_screen.dart';
 
 class MushafSearchScreen extends ConsumerStatefulWidget {
@@ -74,7 +75,23 @@ title: const Text('البحث في المصحف')),
         Expanded(child: TextField(controller: _controller, textDirection: TextDirection.rtl, textInputAction: TextInputAction.search, onSubmitted: (_) => _search(), decoration: const InputDecoration(hintText: 'اكتب كلمة من القرآن', prefixIcon: Icon(Icons.search), border: OutlineInputBorder()))),
         const SizedBox(width: 8), FilledButton(onPressed: _busy ? null : _search, child: const Text('بحث')),
       ])),
-      if (_busy) const LinearProgressIndicator(),
+      if (_busy)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: ValueListenableBuilder<double?>(
+            valueListenable: MushafSearchIndex.buildingProgress,
+            builder: (context, value, _) => value == null
+                ? const LinearProgressIndicator()
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      ProgressRing(value: value, size: 40),
+                      const SizedBox(width: 10),
+                      const Text('بنجهّز فهرس البحث أول مرة...'),
+                    ],
+                  ),
+          ),
+        ),
       if (_error != null) Padding(padding: const EdgeInsets.all(12), child: Text(_error!, textDirection: TextDirection.rtl)),
       if (!_busy && _results.isEmpty && _controller.text.isNotEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('لا توجد نتائج')),
       Expanded(child: ListView.separated(itemCount: _results.length, separatorBuilder: (_, __) => const Divider(height: 1), itemBuilder: (context, i) {
@@ -89,3 +106,4 @@ title: const Text('البحث في المصحف')),
     ]),
   );
 }
+

@@ -5,6 +5,8 @@ import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/audio/domain/quran_reciters.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
+import 'package:rafiq/features/downloads/presentation/download_progress.dart';
+import 'package:rafiq/features/quran_tools/data/quran_tools_downloader.dart';
 import 'package:rafiq/features/surah_audio/data/surah_reciters.dart';
 
 class _Section {
@@ -69,6 +71,43 @@ title: const Text('المصادر'), centerTitle: true),
         body: ListView(
           padding: const EdgeInsets.only(bottom: 24),
           children: [
+            _title(context, 'الإعراب والتجويد'),
+            AnimatedBuilder(
+              animation: DownloadManager.instance,
+              builder: (context, _) {
+                final dm = DownloadManager.instance;
+                final task = dm.taskOf(QuranToolsDownloader.taskId);
+                final error = dm.errors[QuranToolsDownloader.taskId];
+                if (task != null) {
+                  return ListTile(
+                    dense: true,
+                    leading: ProgressRing(value: task.progress, size: 36),
+                    title: const Text('بينزل في الخلفية'),
+                    subtitle: Text(task.subtitle ?? ''),
+                  );
+                }
+                if (error != null) {
+                  return ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.cloud_off),
+                    title: const Text('ناقص'),
+                    subtitle: Text(error),
+                  );
+                }
+                final status = QuranToolsDownloader.status.value;
+                final ready = status == 'جاهز';
+                return ListTile(
+                  dense: true,
+                  leading: Icon(
+                    ready ? Icons.check_circle : Icons.info_outline,
+                    color: ready ? Colors.green : null,
+                  ),
+                  title: Text(ready ? 'جاهز على الجهاز' : 'حالة الإعراب والتجويد'),
+                  subtitle: Text(status),
+                );
+              },
+            ),
+            const Divider(height: 1),
             for (final s in _sections) ...[
               _title(context, s.title),
               for (final l in s.lines) _line(l),
@@ -94,3 +133,4 @@ title: const Text('المصادر'), centerTitle: true),
     );
   }
 }
+

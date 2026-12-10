@@ -1,6 +1,8 @@
 import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
+import 'package:rafiq/features/downloads/presentation/download_progress.dart';
+import 'package:rafiq/features/downloads/presentation/current_downloads_screen.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
 import 'package:rafiq/features/surah_audio/data/surah_reciters.dart';
 
@@ -29,8 +31,22 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     _dm.refreshSurahFiles(_sReciter);
     _dm.computeSurahFileSizes(_sReciter);
     OfflineQuranData.load().then((d) {
-      if (mounted) setState(() => _names = {for (final s in d.surahs) s.number: s.name});
+      final names = {for (final s in d.surahs) s.number: s.name};
+      // المدير بيستخدم الأسماء دي في سطور التحميلات (سورة البقرة مش سورة 2).
+      DownloadManager.surahNames = names;
+      if (mounted) setState(() => _names = names);
     }).catchError((_) {});
+  }
+
+  /// سطر التحميل الشغال: «جارٍ التحميل • فاضل 12.4 ميجا • حوالي دقيقتين».
+  String _runningLine(DownloadTask task) {
+    final converting = task.group == DownloadGroup.tafsir && task.progress == null;
+    final parts = <String>[converting ? 'جارٍ التحويل' : 'جارٍ التحميل'];
+    final left = task.remainingBytes;
+    if (left != null) parts.add('فاضل ${formatMb(left)}');
+    final remaining = task.remaining;
+    if (remaining != null) parts.add('حوالي ${formatRemaining(remaining)}');
+    return parts.join(' • ');
   }
 
   void _openReciter(String id) {
@@ -67,6 +83,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           animation: _dm,
           builder: (context, _) => Column(
             children: [
+              if (_dm.activeCount > 0) ...[
+                const CurrentDownloadsView(embedded: true),
+                const Divider(height: 1),
+              ],
               SwitchListTile(
                 dense: true,
                 title: const Text('التحميل على الواي فاي فقط'),
@@ -105,12 +125,13 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   Widget _tafsirTile(TafsirInfo t) {
     final key = 't:${t.id}';
     final bytes = _dm.tafsirBytes[t.id];
-    final running = _dm.progress.containsKey(key);
-    final queued = _dm.queued.contains(key);
+    final task = _dm.taskOf(key);
+    final running = task?.isRunning ?? false;
+    final queued = task != null && !task.isRunning;
     final err = _dm.errors[key];
     Widget trailing;
     if (running) {
-      trailing = SizedBox(width: 28, height: 28, child: CircularProgressIndicator(value: _dm.progress[key], strokeWidth: 3));
+      trailing = ProgressRing(value: task!.progress, size: 40);
     } else if (queued) {
       trailing = const Icon(Icons.schedule);
     } else if (bytes != null) {
@@ -134,7 +155,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           (bytes != null
               ? 'تم التحميل - ${_mb(bytes)} على الجهاز'
               : running
-                  ? (_dm.progress[key] == null ? 'جارٍ المعالجة...' : 'جارٍ التحميل...')
+                  ? _runningLine(task!)
                   : queued
                       ? 'في الانتظار'
                       : 'حوالي ${t.approxDownloadMb.toStringAsFixed(1)} ميجا')),
@@ -235,14 +256,14 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             itemBuilder: (context, i) {
               final s = i + 1;
               final key = 's:$_sReciter:$s';
-              final running = _dm.progress.containsKey(key);
-              final queued = _dm.queued.contains(key);
+              final task = _dm.taskOf(key);
+              final running = task?.isRunning ?? false;
+              final queued = task != null && !task.isRunning;
               final have = files.containsKey(s);
               final size = sizes[s];
-              final p = _dm.progress[key];
               final status = _dm.errors[key] ??
                   (running
-                      ? 'جارٍ التحميل${p == null ? '' : ' ${(p * 100).round()}%'}'
+                      ? _runningLine(task!)
                       : queued
                           ? 'في الانتظار'
                           : have
@@ -261,7 +282,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 title: Text('$s. ${_names[s] ?? 'سورة $s'}'),
                 subtitle: Text('${size != null ? _mb(size) : 'الحجم قيد الحساب'}${status.isEmpty ? '' : ' • $status'}'),
                 secondary: running
-                    ? SizedBox(width: 24, height: 24, child: CircularProgressIndicator(value: p, strokeWidth: 3))
+                    ? ProgressRing(value: task!.progress, size: 36)
                     : queued
                         ? const Icon(Icons.schedule)
                         : have
@@ -391,12 +412,13 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
               final s = i + 1;
               final key = 'a:$_reciter:$s';
               final st = states[s];
-              final running = _dm.progress.containsKey(key);
-              final queued = _dm.queued.contains(key);
+              final task = _dm.taskOf(key);
+              final running = task?.isRunning ?? false;
+              final queued = task != null && !task.isRunning;
               final size = sizes[s];
               final status = _dm.errors[key] ??
                   (running
-                      ? 'جارٍ التحميل ${(((_dm.progress[key] ?? 0) * 100)).round()}%'
+                      ? _runningLine(task!)
                       : queued
                           ? 'في الانتظار'
                           : st != null && st.done
@@ -406,7 +428,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                                   : '');
               Widget? trailing;
               if (running) {
-                trailing = SizedBox(width: 24, height: 24, child: CircularProgressIndicator(value: _dm.progress[key], strokeWidth: 3));
+                trailing = ProgressRing(value: task!.progress, size: 36);
               } else if (queued) {
                 trailing = const Icon(Icons.schedule);
               } else if (st != null && st.done) {
@@ -478,3 +500,4 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     );
   }
 }
+

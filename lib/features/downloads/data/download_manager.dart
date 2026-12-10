@@ -29,9 +29,147 @@ class SurahAudioState {
   bool get partial => !done && files > 0;
 }
 
+/// نوع التحميل، بيستخدم في صفحة التحميلات الحالية علشان نجمع
+/// التحميلات اللي من نفس النوع في سطر واحد لو بقوا كتير.
+enum DownloadGroup { tafsir, ayahAudio, surahAudio, quranTools, sizes, qiraat }
+
+/// حالة التحميل الواحد.
+enum DownloadState { queued, running, done, failed }
+
+/// تحميل واحد شغال أو في الانتظار: إيه اللي بينزل، نزل قد إيه، وفاضل قد إيه.
+///
+/// [progress] بيكون null لما النسبة مش معروفة بعد (مش صفر)، وده مقصود:
+/// الصفر معناه "بدأنا ولسه مفيش حاجة نزلت"، وnull معناه "مش عارفين".
+class DownloadTask {
+  DownloadTask({
+    required this.id,
+    required this.group,
+    required this.title,
+    this.subtitle,
+  });
+
+  /// نفس المفاتيح القديمة: 't:ar.qurtubi'، 'a:ar.alafasy:2'، 's:ar.alafasy:2'.
+  final String id;
+  final DownloadGroup group;
+  final String title;
+  String? subtitle;
+
+  DownloadState state = DownloadState.queued;
+
+  /// 0 لـ 1، أو null لما النسبة مش معروفة.
+  double? progress;
+
+  /// البايتات اللي نزلت والكلية (لو السيرفر باعت الحجم).
+  int? bytesReceived;
+  int? bytesTotal;
+
+  /// سرعة التحميل بالبايت في الثانية، محسوبة من آخر ثانية تقريبًا.
+  double? bytesPerSecond;
+
+  String? error;
+
+  /// true للتحميلات اللي بتشتغل بره طابور المدير (زي الإعراب والتجويد).
+  bool external = false;
+
+  DateTime? startedAt;
+  DateTime? _sampleAt;
+  int _sampleBytes = 0;
+
+  bool get isRunning => state == DownloadState.running;
+
+  /// هل ينفع نوقف التحميل ده لوحده؟
+  /// الشغل اللي في الطابور ولسه ما بدأش ينفع، واللي شغال بره الطابور ينفع،
+  /// واللي شغال جوه الطابور لأ (الطابور بيوقف كله مع بعض).
+  bool get canCancel => external || !isRunning;
+
+  void start() {
+    state = DownloadState.running;
+    startedAt = DateTime.now();
+    _sampleAt = null;
+    _sampleBytes = 0;
+  }
+
+  void setProgress(double? value) {
+    progress = value == null ? null : value.clamp(0.0, 1.0).toDouble();
+  }
+
+  /// تحديث البايتات، ومعاها النسبة لو الحجم الكلي معروف.
+  void setBytes(int received, int? total, {bool countAsProgress = true}) {
+    bytesReceived = received;
+    if (total != null && total > 0) bytesTotal = total;
+    if (countAsProgress && total != null && total > 0) {
+      setProgress(received / total);
+    }
+    final now = DateTime.now();
+    final at = _sampleAt;
+    if (at == null) {
+      _sampleAt = now;
+      _sampleBytes = received;
+      return;
+    }
+    final ms = now.difference(at).inMilliseconds;
+    if (ms < 600) return;
+    final delta = received - _sampleBytes;
+    if (delta > 0) {
+      final speed = delta * 1000 / ms;
+      final previous = bytesPerSecond;
+      bytesPerSecond = previous == null ? speed : previous * 0.6 + speed * 0.4;
+    }
+    _sampleAt = now;
+    _sampleBytes = received;
+  }
+
+  /// بيضيف بايتات ملف خلص من غير ما يلمس النسبة.
+  void addBytes(int bytes) {
+    if (bytes <= 0) return;
+    setBytes((bytesReceived ?? 0) + bytes, bytesTotal, countAsProgress: false);
+  }
+
+  /// الفاضل بالبايت، لو الحجم الكلي معروف.
+  int? get remainingBytes {
+    final total = bytesTotal;
+    final received = bytesReceived;
+    if (total == null || received == null || total <= received) return null;
+    return total - received;
+  }
+
+  /// الوقت الباقي: من البايتات لو معروفة، وإلا من سرعة التقدم في النسبة.
+  Duration? get remaining {
+    final left = remainingBytes;
+    final speed = bytesPerSecond;
+    if (left != null && speed != null && speed > 0) {
+      final seconds = left / speed;
+      if (seconds.isFinite && seconds < 86400) {
+        return Duration(seconds: seconds.round());
+      }
+    }
+    final p = progress;
+    final at = startedAt;
+    if (p != null && p > 0.03 && p < 1 && at != null) {
+      final ms = DateTime.now().difference(at).inMilliseconds;
+      if (ms > 3000) {
+        final estimate = ms * (1 - p) / p;
+        if (estimate.isFinite && estimate < 86400000) {
+          return Duration(milliseconds: estimate.round());
+        }
+      }
+    }
+    return null;
+  }
+}
+
+class _QueuedJob {
+  _QueuedJob(this.id, this.run);
+  final String id;
+  final Future<void> Function() run;
+}
+
 /// Downloads offline tafsir and reciter audio into the app folder.
 /// Runs inside the app process, so it keeps going when the user leaves the
 /// downloads screen (it does not survive the app being closed by Android).
+///
+/// كل تحميل بيسجّل نفسه في [_tasks]، وده اللي صفحة «التحميلات الحالية»
+/// بتقرأ منه: اسم التحميل، نسبته، الحجم الفاضل، والوقت الباقي.
 class DownloadManager extends ChangeNotifier {
   DownloadManager._();
   static final DownloadManager instance = DownloadManager._();
@@ -48,6 +186,10 @@ class DownloadManager extends ChangeNotifier {
   ];
 
   static const reciters = quranReciters;
+
+  /// أسماء السور، بتتظبط من شاشة التحميلات علشان السطر في صفحة التحميلات
+  /// يقول «سورة البقرة» مش «سورة 2».
+  static Map<int, String> surahNames = const {};
 
   static const _bitrateOrder = [128, 64, 48, 40, 32, 192];
   static const _audioBase = 'https://cdn.islamic.network/quran/audio';
@@ -80,10 +222,10 @@ class DownloadManager extends ChangeNotifier {
   bool wifiOnly = false;
   bool waitingForWifi = false;
 
-  /// Progress of running items: key "a:reciter:surah" or "t:edition".
-  /// null value = running with unknown progress.
-  final Map<String, double?> progress = {};
-  final Set<String> queued = {};
+  /// كل تحميل شغال أو في الانتظار، بالمفتاح بتاعه.
+  final Map<String, DownloadTask> _tasks = {};
+  final Set<String> _cancelRequested = {};
+
   final Map<String, String> errors = {};
   final Map<String, Map<int, SurahAudioState>> audioState = {};
   final Map<String, int> tafsirBytes = {};
@@ -91,10 +233,55 @@ class DownloadManager extends ChangeNotifier {
   final Set<String> computingSizes = {};
   final Map<String, int> _bitrate = Map<String, int>.of(reciterBitrates);
   final Map<String, List<String>> _tafsirCache = {};
-  final List<Future<void> Function()> _jobs = [];
+  final List<_QueuedJob> _jobs = [];
   bool _running = false;
 
-  bool get busy => _running || _jobs.isNotEmpty;
+  bool get busy => _running || _tasks.isNotEmpty;
+
+  /// الشغال الأول، وبعده اللي في الانتظار، وكل واحد بترتيب بدايته.
+  List<DownloadTask> get tasks {
+    final list = _tasks.values.toList();
+    list.sort((a, b) {
+      final byState = (b.isRunning ? 1 : 0).compareTo(a.isRunning ? 1 : 0);
+      if (byState != 0) return byState;
+      final at = a.startedAt;
+      final bt = b.startedAt;
+      if (at == null || bt == null) return a.id.compareTo(b.id);
+      return at.compareTo(bt);
+    });
+    return list;
+  }
+
+  DownloadTask? taskOf(String id) => _tasks[id];
+
+  /// عدد التحميلات الشغالة أو المستنية.
+  int get activeCount => _tasks.length;
+
+  /// متوسط نسبة كل التحميلات الشغالة (null لو مفيش نسبة معروفة).
+  double? get overallProgress {
+    var sum = 0.0;
+    var count = 0;
+    for (final task in _tasks.values) {
+      final p = task.progress;
+      if (p != null) {
+        sum += p;
+        count++;
+      }
+    }
+    return count == 0 ? null : sum / count;
+  }
+
+  /// نسبة التحميلات اللي بتشتغل دلوقتي (للتوافق مع الشاشات القديمة).
+  Map<String, double?> get progress => {
+        for (final task in _tasks.values)
+          if (task.isRunning) task.id: task.progress,
+      };
+
+  /// التحميلات اللي في الانتظار (للتوافق مع الشاشات القديمة).
+  Set<String> get queued => {
+        for (final task in _tasks.values)
+          if (!task.isRunning) task.id,
+      };
 
   Future<Directory> root() async {
     final r = _root;
@@ -151,24 +338,40 @@ class DownloadManager extends ChangeNotifier {
 
   // ---------------------------------------------------------------- queue
 
-  void _enqueue(String key, Future<void> Function() job) {
-    if (queued.contains(key) || progress.containsKey(key)) return;
-    queued.add(key);
+  void _enqueue(
+    String key, {
+    required DownloadGroup group,
+    required String title,
+    String? subtitle,
+    required Future<void> Function() job,
+  }) {
+    if (_tasks.containsKey(key)) return;
+    final task = DownloadTask(id: key, group: group, title: title, subtitle: subtitle);
+    _tasks[key] = task;
     errors.remove(key);
-    _jobs.add(() async {
-      queued.remove(key);
-      progress[key] = 0;
+    _cancelRequested.remove(key);
+    _jobs.add(_QueuedJob(key, () async {
+      if (_cancelRequested.remove(key)) {
+        _tasks.remove(key);
+        notifyListeners();
+        return;
+      }
+      task.start();
       notifyListeners();
       try {
         await job();
       } catch (e) {
-        if (!_cancel.isCancelled) errors[key] = 'تعذر التحميل. تأكد من الاتصال وحاول مرة أخرى.';
+        if (!_cancel.isCancelled) {
+          task.state = DownloadState.failed;
+          task.error = 'تعذر التحميل. تأكد من الاتصال وحاول مرة أخرى.';
+          errors[key] = task.error!;
+        }
         debugPrint('download $key failed: $e');
       } finally {
-        progress.remove(key);
+        _tasks.remove(key);
         notifyListeners();
       }
-    });
+    }));
     notifyListeners();
     _pump();
   }
@@ -179,7 +382,7 @@ class DownloadManager extends ChangeNotifier {
     try {
       while (_jobs.isNotEmpty) {
         final job = _jobs.removeAt(0);
-        await job();
+        await job.run();
       }
     } finally {
       _running = false;
@@ -188,13 +391,84 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
+  /// يوقف تحميل واحد: اللي في الانتظار بيتشال من الطابور، واللي شغال بره
+  /// الطابور بياخد إشارة يوقف نفسه.
+  void cancelTask(String id) {
+    final task = _tasks[id];
+    if (task == null) return;
+    _cancelRequested.add(id);
+    if (!task.isRunning) {
+      _jobs.removeWhere((job) => job.id == id);
+      _tasks.remove(id);
+    }
+    notifyListeners();
+  }
+
   /// Stops everything that is running or waiting. Files already finished stay.
   void cancelAll() {
+    for (final id in _tasks.keys.toList()) {
+      _cancelRequested.add(id);
+    }
     _cancel.cancel();
     _jobs.clear();
-    queued.clear();
+    _tasks.clear();
     _cancel = CancelToken();
     notifyListeners();
+  }
+
+  /// هل اتطلب إيقاف التحميل ده؟ التحميلات اللي بتشتغل بره الطابور بتسأل
+  /// السؤال ده في كل لفة علشان تعرف تقف.
+  bool isCancelRequested(String id) => _cancelRequested.contains(id);
+
+  // ------------------------------------------------- تحميلات بره الطابور
+
+  /// تسجيل تحميل بيشتغل بطريقته (زي الإعراب والتجويد) علشان يبان في
+  /// صفحة التحميلات الحالية.
+  DownloadTask trackExternal({
+    required String id,
+    required DownloadGroup group,
+    required String title,
+    String? subtitle,
+  }) {
+    final existing = _tasks[id];
+    if (existing != null) return existing;
+    final task = DownloadTask(id: id, group: group, title: title, subtitle: subtitle)
+      ..external = true;
+    task.start();
+    _tasks[id] = task;
+    _cancelRequested.remove(id);
+    errors.remove(id);
+    notifyListeners();
+    return task;
+  }
+
+  void updateExternal(
+    String id, {
+    double? progress,
+    String? subtitle,
+    int? bytesReceived,
+    int? bytesTotal,
+  }) {
+    final task = _tasks[id];
+    if (task == null) return;
+    if (subtitle != null) task.subtitle = subtitle;
+    if (progress != null) task.setProgress(progress);
+    if (bytesReceived != null) {
+      task.setBytes(bytesReceived, bytesTotal, countAsProgress: false);
+    }
+    notifyListeners();
+  }
+
+  void finishExternal(String id, {String? error}) {
+    _tasks.remove(id);
+    _cancelRequested.remove(id);
+    if (error != null) errors[id] = error;
+    notifyListeners();
+  }
+
+  String _surahLabel(int surah) {
+    final name = surahNames[surah];
+    return name == null || name.isEmpty ? 'سورة $surah' : 'سورة $name';
   }
 
   // ---------------------------------------------------------------- audio
@@ -235,10 +509,17 @@ class DownloadManager extends ChangeNotifier {
   }
 
   void downloadSurahs(String reciter, Iterable<int> surahs) {
+    final reciterName = surahReciterNames[reciter] ?? reciter;
     for (final s in surahs) {
       final st = audioState[reciter]?[s];
       if (st != null && st.done) continue;
-      _enqueue('a:$reciter:$s', () => _audioSurah(reciter, s));
+      _enqueue(
+        'a:$reciter:$s',
+        group: DownloadGroup.ayahAudio,
+        title: _surahLabel(s),
+        subtitle: '$reciterName • آية آية',
+        job: () => _audioSurah(reciter, s),
+      );
     }
   }
 
@@ -248,8 +529,10 @@ class DownloadManager extends ChangeNotifier {
     if (await marker.exists()) return;
     await dir.create(recursive: true);
     final key = 'a:$reciter:$surah';
+    final reciterName = surahReciterNames[reciter] ?? reciter;
     final first = firstGlobal(surah);
     final n = surahCounts[surah - 1];
+    final knownSize = surahSizes[reciter]?[surah];
     var finished = 0;
     var next = 0;
     Future<void> worker() async {
@@ -257,8 +540,19 @@ class DownloadManager extends ChangeNotifier {
         final g = first + next;
         next++;
         await _fetchAyah(reciter, g, dir);
+        try {
+          final file = File('${dir.path}/$g.mp3');
+          if (await file.exists()) {
+            _tasks[key]?.addBytes(await file.length());
+          }
+        } catch (_) {}
         finished++;
-        progress[key] = finished / n;
+        final task = _tasks[key];
+        if (task != null) {
+          task.setProgress(finished / n);
+          task.subtitle = '$reciterName • آية $finished من $n';
+          if (knownSize != null) task.bytesTotal = knownSize;
+        }
         notifyListeners();
       }
     }
@@ -297,7 +591,7 @@ class DownloadManager extends ChangeNotifier {
   /// Deletes the whole surah of this reciter (all its ayah files together).
   Future<void> deleteSurah(String reciter, int surah) async {
     final key = 'a:$reciter:$surah';
-    if (progress.containsKey(key) || queued.contains(key)) return;
+    if (_tasks.containsKey(key)) return;
     final dir = await _surahDir(reciter, surah);
     if (await dir.exists()) await dir.delete(recursive: true);
     await refreshAudio(reciter);
@@ -310,6 +604,14 @@ class DownloadManager extends ChangeNotifier {
   Future<void> computeSizes(String reciter) async {
     if (computingSizes.contains(reciter)) return;
     computingSizes.add(reciter);
+    final taskId = 'sz:$reciter';
+    final reciterName = surahReciterNames[reciter] ?? reciter;
+    trackExternal(
+      id: taskId,
+      group: DownloadGroup.sizes,
+      title: 'حساب أحجام التلاوة',
+      subtitle: '$reciterName • بيتحسب',
+    );
     notifyListeners();
     try {
       final cacheFile = File('${(await root()).path}/sizes_$reciter.json');
@@ -324,6 +626,7 @@ class DownloadManager extends ChangeNotifier {
         }
       }
       for (var s = 1; s <= 114; s++) {
+        if (isCancelRequested(taskId)) break;
         if (sizes.containsKey(s)) continue;
         final first = firstGlobal(s);
         final n = surahCounts[s - 1];
@@ -346,13 +649,18 @@ class DownloadManager extends ChangeNotifier {
         await Future.wait([for (var i = 0; i < 8; i++) worker()]);
         if (failed) break; // no internet: try again next time
         sizes[s] = total;
-        notifyListeners();
+        updateExternal(
+          taskId,
+          progress: sizes.length / 114,
+          subtitle: '$reciterName • سورة ${sizes.length} من 114',
+        );
       }
       await cacheFile.writeAsString(jsonEncode({for (final e in sizes.entries) '${e.key}': e.value}));
     } catch (e) {
       debugPrint('computeSizes failed: $e');
     } finally {
       computingSizes.remove(reciter);
+      finishExternal(taskId);
       notifyListeners();
     }
   }
@@ -432,9 +740,16 @@ class DownloadManager extends ChangeNotifier {
   }
 
   void downloadSurahFiles(String reciter, Iterable<int> surahs) {
+    final reciterName = surahReciterNames[reciter] ?? reciter;
     for (final s in surahs) {
       if (surahFileBytes[reciter]?.containsKey(s) ?? false) continue;
-      _enqueue('s:$reciter:$s', () => _surahFileJob(reciter, s));
+      _enqueue(
+        's:$reciter:$s',
+        group: DownloadGroup.surahAudio,
+        title: _surahLabel(s),
+        subtitle: '$reciterName • ملف كامل',
+        job: () => _surahFileJob(reciter, s),
+      );
     }
   }
 
@@ -453,7 +768,7 @@ class DownloadManager extends ChangeNotifier {
       cancelToken: _cancel,
       options: Options(receiveTimeout: const Duration(minutes: 10)),
       onReceiveProgress: (received, total) {
-        progress[key] = total > 0 ? received / total : null;
+        _tasks[key]?.setBytes(received, total > 0 ? total : null);
         final now = DateTime.now().millisecondsSinceEpoch;
         if (now - lastNotify > 400) {
           lastNotify = now;
@@ -467,7 +782,7 @@ class DownloadManager extends ChangeNotifier {
 
   Future<void> deleteSurahFile(String reciter, int surah) async {
     final key = 's:$reciter:$surah';
-    if (progress.containsKey(key) || queued.contains(key)) return;
+    if (_tasks.containsKey(key)) return;
     final f = File('${(await _surahFilesDir(reciter)).path}/$surah.mp3');
     if (await f.exists()) await f.delete();
     await refreshSurahFiles(reciter);
@@ -476,13 +791,21 @@ class DownloadManager extends ChangeNotifier {
   Future<void> computeSurahFileSizes(String reciter) async {
     if (computingSurahFileSizes.contains(reciter)) return;
     computingSurahFileSizes.add(reciter);
+    final taskId = 'szs:$reciter';
+    final reciterName = surahReciterNames[reciter] ?? reciter;
+    trackExternal(
+      id: taskId,
+      group: DownloadGroup.sizes,
+      title: 'حساب أحجام السور الكاملة',
+      subtitle: '$reciterName • بيتحسب',
+    );
     notifyListeners();
     try {
       final sizes = surahFileSizes[reciter] ??= {};
       var next = 1;
       var failed = false;
       Future<void> worker() async {
-        while (next <= 114 && !failed) {
+        while (next <= 114 && !failed && !isCancelRequested(taskId)) {
           final s = next++;
           if (sizes.containsKey(s)) continue;
           try {
@@ -490,7 +813,11 @@ class DownloadManager extends ChangeNotifier {
             final len = int.tryParse(r.headers.value('content-length') ?? '');
             if (len != null) {
               sizes[s] = len;
-              notifyListeners();
+              updateExternal(
+                taskId,
+                progress: sizes.length / 114,
+                subtitle: '$reciterName • سورة ${sizes.length} من 114',
+              );
             }
           } catch (_) {
             failed = true;
@@ -501,6 +828,7 @@ class DownloadManager extends ChangeNotifier {
       await Future.wait([for (var i = 0; i < 6; i++) worker()]);
     } finally {
       computingSurahFileSizes.remove(reciter);
+      finishExternal(taskId);
       notifyListeners();
     }
   }
@@ -520,7 +848,14 @@ class DownloadManager extends ChangeNotifier {
 
   void downloadTafsir(String id) {
     if (tafsirBytes.containsKey(id)) return;
-    _enqueue('t:$id', () => _tafsirJob(id));
+    final info = tafsirs.firstWhere((t) => t.id == id);
+    _enqueue(
+      't:$id',
+      group: DownloadGroup.tafsir,
+      title: info.name,
+      subtitle: 'تحميل حوالي ${info.approxDownloadMb.toStringAsFixed(1)} ميجا',
+      job: () => _tafsirJob(id),
+    );
   }
 
   Future<void> _tafsirJob(String id) async {
@@ -537,7 +872,14 @@ class DownloadManager extends ChangeNotifier {
       raw.path,
       cancelToken: _cancel,
       onReceiveProgress: (received, total) {
-        progress[key] = (received / rawBytes).clamp(0.0, 0.97);
+        final task = _tasks[key];
+        if (task != null) {
+          task.setBytes(received, rawBytes.round());
+          // الحجم الكلي هنا تقديري (السيرفر بيبعت الملف مضغوط)، فبنوقف
+          // النسبة عند 97% لحد ما التحويل يخلص.
+          final p = received / rawBytes;
+          task.setProgress(p > 0.97 ? 0.97 : p);
+        }
         final now = DateTime.now().millisecondsSinceEpoch;
         if (now - lastNotify > 300) {
           lastNotify = now;
@@ -545,7 +887,11 @@ class DownloadManager extends ChangeNotifier {
         }
       },
     );
-    progress[key] = null; // converting
+    final task = _tasks[key];
+    if (task != null) {
+      task.setProgress(null); // converting
+      task.subtitle = 'جارٍ التحويل...';
+    }
     notifyListeners();
     final count = await compute(_convertTafsir, [raw.path, out.path]);
     if (await raw.exists()) await raw.delete();
@@ -558,7 +904,7 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<void> deleteTafsir(String id) async {
-    if (progress.containsKey('t:$id') || queued.contains('t:$id')) return;
+    if (_tasks.containsKey('t:$id')) return;
     final f = await _tafsirFile(id);
     if (await f.exists()) await f.delete();
     _tafsirCache.remove(id);

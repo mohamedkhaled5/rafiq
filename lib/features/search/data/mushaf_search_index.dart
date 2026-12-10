@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:qvp_flutter/qvp_flutter.dart';
 
@@ -19,6 +20,11 @@ class MushafSearchIndex {
   final List<MushafSearchHit> _hits;
   static Future<MushafSearchIndex>? _loading;
 
+  /// نسبة تجهيز الفهرس (0 لـ 1)، أو null لما يكون جاهز.
+  /// شاشة البحث بتقرأ منه علشان تعرض دايرة بالنسبة بدل شريط فاضي.
+  static final ValueNotifier<double?> buildingProgress =
+      ValueNotifier<double?>(null);
+
   /// Every word of the Mushaf in reading order (used by the repeated-phrases screen).
   List<MushafSearchHit> get allWords => _hits;
 
@@ -26,6 +32,7 @@ class MushafSearchIndex {
 
   static Future<MushafSearchIndex> _load() async {
     final engine = QvpEngine.open();
+    buildingProgress.value = 0;
     try {
       final hits = <MushafSearchHit>[];
       final ayahWords = <String, List<MapEntry<int, String>>>{};
@@ -42,6 +49,7 @@ class MushafSearchIndex {
           (ayahWords[key] ??= []).add(MapEntry(parts[2], word));
           hits.add(MushafSearchHit(page: page, surah: parts[0], ayah: parts[1], word: searchWord, wordNumber: parts[2], text: word, normalizedWord: engine.normalize(searchWord), looseWord: engine.looseKey(searchWord)));
         }
+        buildingProgress.value = page / 604;
       }
       final textByAyah = <String, String>{};
       for (final e in ayahWords.entries) {
@@ -51,6 +59,7 @@ class MushafSearchIndex {
       return MushafSearchIndex._(hits.map((h) => MushafSearchHit(page: h.page, surah: h.surah, ayah: h.ayah, word: h.word, wordNumber: h.wordNumber, text: textByAyah['${h.surah}:${h.ayah}'] ?? h.text, normalizedWord: h.normalizedWord, looseWord: h.looseWord)).toList(growable: false));
     } finally {
       engine.dispose();
+      buildingProgress.value = null;
     }
   }
 
@@ -129,3 +138,4 @@ class MushafSearchIndex {
   }
 
 }
+
