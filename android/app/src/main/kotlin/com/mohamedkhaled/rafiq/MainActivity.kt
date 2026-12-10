@@ -1,4 +1,4 @@
-package com.example.rafiq
+package com.mohamedkhaled.rafiq
 
 import com.ryanheise.audioservice.AudioServiceActivity
 
