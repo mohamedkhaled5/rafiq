@@ -903,6 +903,17 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               'اختبر نفسك وصدّر الورقة',
               () => nav.pushNamed('/exams'),
             ),
+            _menuSection('اسمع'),
+            _menuTile(
+              Icons.headphones_outlined,
+              'تلاوة السور كاملة',
+              () => nav.pushNamed('/surah-player'),
+            ),
+            _menuTile(
+              Icons.download_for_offline_outlined,
+              'التحميلات (تفاسير وتلاوات بدون نت)',
+              () => nav.pushNamed('/downloads'),
+            ),
             _menuSection('احفظ وراجع'),
             _menuTile(
               Icons.psychology_outlined,
@@ -939,17 +950,6 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                   ),
                 );
               },
-            ),
-            _menuSection('اسمع'),
-            _menuTile(
-              Icons.headphones_outlined,
-              'تلاوة السور كاملة',
-              () => nav.pushNamed('/surah-player'),
-            ),
-            _menuTile(
-              Icons.download_for_offline_outlined,
-              'التحميلات (تفاسير وتلاوات بدون نت)',
-              () => nav.pushNamed('/downloads'),
             ),
             _menuSection('عن التطبيق'),
             _menuTile(
