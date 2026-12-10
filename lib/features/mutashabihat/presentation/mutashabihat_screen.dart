@@ -5,6 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qvp_flutter/qvp_flutter.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
 import 'package:rafiq/features/mutashabihat/data/mutashabihat_finder.dart';
+import 'package:rafiq/features/mutashabihat_export/data/mut_export_options.dart';
+import 'package:rafiq/features/mutashabihat_export/domain/mut_export_content.dart';
+import 'package:rafiq/features/mutashabihat_export/export/mut_export_service.dart';
+import 'package:rafiq/features/mutashabihat_export/presentation/mut_export_sheet.dart';
 import 'package:rafiq/features/mutashabihat_filter/data/mut_scope.dart';
 import 'package:rafiq/features/mutashabihat_filter/presentation/mut_scope_sheet.dart';
 import 'package:rafiq/features/search/data/mushaf_search_index.dart';
@@ -28,6 +32,7 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
   bool _ignoreTashkeel = true;
   bool _hideInsideLonger = true;
   bool _busy = false;
+  bool _exporting = false;
   String? _error;
   MutResult? _result;
   int _usedLength = 3;
@@ -178,6 +183,81 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
     return '$number';
   }
 
+  /// اسم السورة بالعربي، للتصدير.
+  String _nameOf(int number) {
+    final list = ref.read(surahsProvider).value;
+    if (list != null) {
+      for (final s in list) {
+        if (s.number == number) return s.name;
+      }
+    }
+    return 'رقم $number';
+  }
+
+  String _exportName(bool single) {
+    final d = DateTime.now();
+    final stamp = '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    return 'mutashabihat_repeated${single ? '_one' : ''}_$stamp';
+  }
+
+  /// تصدير العبارات المكررة PDF أو Word، والعبارة نفسها معلّمة أصفر في كل
+  /// موضع زي الشاشة. [only] بيصدّر عبارة واحدة بس.
+  Future<void> _export({MutGroup? only}) async {
+    final r = _result;
+    if (r == null || _exporting) return;
+    final f = _scopeFilter;
+    final d = _sdata;
+    final resolver = (f != null && d != null) ? MutScopeResolver(d, f) : null;
+    final groups = resolver != null ? filterMutGroups(r, resolver) : r.groups;
+    final single = only != null;
+    if (!single && groups.isEmpty) return;
+
+    final saved = await MutExportOptionsStore.load();
+    if (!mounted) return;
+    final options = await showMutExportSheet(
+      context,
+      initial: saved.copyWith(usePairs: false),
+      partial: false,
+      hasPairs: false,
+      singleGroup: single,
+    );
+    if (options == null || !mounted) return;
+    await MutExportOptionsStore.save(options);
+
+    final count = single ? 1 : groups.length;
+    final settings = <String>[
+      'العبارات المكررة',
+      f == null ? _scopeNames[_scope] : 'الفلتر: أساس ومقارنة',
+      '${arDigits(_usedLength)} كلمات',
+      '${arDigits(count)} عبارة',
+    ].join(' • ');
+
+    final doc = buildRepeatedDoc(
+      result: r,
+      groups: single ? [only] : groups,
+      surahName: _nameOf,
+      settingsLine: settings,
+      limit: single ? 0 : options.limit,
+    );
+
+    setState(() => _exporting = true);
+    try {
+      await MutExportService().export(
+        doc: doc,
+        options: options,
+        baseName: _exportName(single),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر التصدير: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   Widget _field(TextEditingController c, String label, {bool hint = false}) => Expanded(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -246,6 +326,13 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
             icon: Icon(f == null ? Icons.filter_alt_outlined : Icons.filter_alt),
             color: f == null ? null : Theme.of(context).colorScheme.primary,
             tooltip: 'فلتر المتشابهات',
+          ),
+          IconButton(
+            onPressed: (_result == null || _exporting) ? null : () => _export(),
+            icon: _exporting
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.ios_share),
+            tooltip: 'تصدير النتائج (PDF / Word)',
           ),
           const HelpButton(helpKey: 'mutashabihat'),
         ],
@@ -344,7 +431,17 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
                   return ExpansionTile(
                     title: Text(g.phrase, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 20, height: 1.8)),
                     subtitle: Text('تكررت ${g.count} مرة'),
-                    children: [for (final s in g.starts) _occurrence(r, g, s)],
+                    children: [
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          onPressed: _exporting ? null : () => _export(only: g),
+                          icon: const Icon(Icons.ios_share, size: 18),
+                          label: const Text('صدّر العبارة دي لوحدها'),
+                        ),
+                      ),
+                      for (final s in g.starts) _occurrence(r, g, s),
+                    ],
                   );
                 },
               ),

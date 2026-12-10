@@ -7,6 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qvp_flutter/qvp_flutter.dart';
+import 'package:rafiq/features/mutashabihat_export/data/mut_export_options.dart';
+import 'package:rafiq/features/mutashabihat_export/domain/mut_export_content.dart';
+import 'package:rafiq/features/mutashabihat_export/export/mut_export_service.dart';
+import 'package:rafiq/features/mutashabihat_export/export/mut_mushaf_ayah_renderer.dart';
+import 'package:rafiq/features/mutashabihat_export/presentation/mut_export_sheet.dart';
 import 'package:rafiq/features/mutashabihat_filter/data/mut_scope.dart';
 import 'package:rafiq/features/mutashabihat_filter/presentation/mut_scope_sheet.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
@@ -32,6 +37,7 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
   bool _includeExact = false;
   bool _grouped = true; // عرض مجموعات (الافتراضي) أو أزواج
   bool _busy = false;
+  bool _exporting = false;
   String? _error;
   SimilarAyatResult? _result;
   int _usedScore = 70;
@@ -232,6 +238,105 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
     return '$number';
   }
 
+  /// اسم السورة بالعربي، للتصدير.
+  String _nameOf(int number) {
+    final list = ref.read(examSurahsProvider).value;
+    if (list != null) {
+      for (final s in list) {
+        if (s.number == number) return s.name;
+      }
+    }
+    return 'رقم $number';
+  }
+
+  String _exportName(bool pairs, bool single) {
+    final d = DateTime.now();
+    final stamp = '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    return 'mutashabihat_${pairs ? 'pairs' : 'groups'}${single ? '_one' : ''}_$stamp';
+  }
+
+  /// تصدير اللي على الشاشة (بعد الفلتر) PDF أو Word، مع تعليم الأصفر والأحمر
+  /// زي ما هما. [only] بيصدّر مجموعة واحدة بس.
+  Future<void> _export({SimilarGroup? only}) async {
+    final result = _result;
+    if (result == null || _exporting) return;
+    final f = _scopeFilter;
+    final d = _sdata;
+    final resolver = (f != null && d != null) ? MutScopeResolver(d, f) : null;
+    final groups = resolver != null
+        ? filterSimilarGroups(result.groups, resolver)
+        : result.groups;
+    final pairs = resolver != null
+        ? filterSimilarPairs(result.pairs, resolver)
+        : result.pairs;
+    final single = only != null;
+    if (!single && groups.isEmpty && pairs.isEmpty) return;
+
+    final saved = await MutExportOptionsStore.load();
+    if (!mounted) return;
+    final options = await showMutExportSheet(
+      context,
+      initial: saved.copyWith(usePairs: !_grouped),
+      partial: true,
+      hasPairs: pairs.isNotEmpty,
+      singleGroup: single,
+    );
+    if (options == null || !mounted) return;
+    await MutExportOptionsStore.save(options);
+
+    final usePairs = !single && options.usePairs && pairs.isNotEmpty;
+    final count = single ? 1 : (usePairs ? pairs.length : groups.length);
+    final scopeLabel = f == null ? _scopeNames[_scope] : 'الفلتر: أساس ومقارنة';
+    final settings = <String>[
+      'المتشابهات الجزئية',
+      scopeLabel,
+      'أقل تشابه ${arDigits(_usedScore)}٪',
+      'أقل ${arDigits(_usedShared)} كلمات مشتركة',
+      '${arDigits(count)} ${usePairs ? 'زوج' : 'مجموعة'}',
+    ].join(' • ');
+
+    final doc = single
+        ? buildSimilarGroupsDoc(
+            groups: [only],
+            surahName: _nameOf,
+            settingsLine: settings,
+          )
+        : usePairs
+            ? buildSimilarPairsDoc(
+                pairs: pairs,
+                surahName: _nameOf,
+                settingsLine: settings,
+                limit: options.limit,
+              )
+            : buildSimilarGroupsDoc(
+                groups: groups,
+                surahName: _nameOf,
+                settingsLine: settings,
+                limit: options.limit,
+              );
+
+    setState(() => _exporting = true);
+    try {
+      final mushaf = options.ayahStyle == MutAyahStyle.mushafPage && options.format != MutExportFormat.docx
+          ? MutMushafAyahRenderer()
+          : null;
+      await MutExportService().export(
+        doc: doc,
+        options: options,
+        baseName: _exportName(usePairs, single),
+        mushaf: mushaf,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر التصدير: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   Widget _numField(TextEditingController controller, String label, {bool hint = false}) => Expanded(
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -328,6 +433,12 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                 ),
                 Text('التشابه $range', style: small),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _exporting ? null : () => _export(only: group),
+                  icon: const Icon(Icons.ios_share, size: 18),
+                  tooltip: 'صدّر المجموعة دي لوحدها',
+                ),
               ],
             ),
             for (var i = 0; i < group.ayahs.length; i++) ...[
@@ -400,6 +511,13 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
             icon: Icon(f == null ? Icons.filter_alt_outlined : Icons.filter_alt),
             color: f == null ? null : Theme.of(context).colorScheme.primary,
             tooltip: 'فلتر المتشابهات',
+          ),
+          IconButton(
+            onPressed: (_result == null || _exporting) ? null : () => _export(),
+            icon: _exporting
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.ios_share),
+            tooltip: 'تصدير النتائج (PDF / Word)',
           ),
           const HelpButton(helpKey: 'similar_ayat'),
         ],
