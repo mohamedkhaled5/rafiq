@@ -11,6 +11,7 @@ import 'package:rafiq/features/mutashabihat_export/data/mut_export_options.dart'
 import 'package:rafiq/features/mutashabihat_export/domain/mut_export_content.dart';
 import 'package:rafiq/features/mutashabihat_export/export/mut_export_service.dart';
 import 'package:rafiq/features/mutashabihat_export/export/mut_mushaf_ayah_renderer.dart';
+import 'package:rafiq/features/mutashabihat_export/presentation/mut_export_progress.dart';
 import 'package:rafiq/features/mutashabihat_export/presentation/mut_export_sheet.dart';
 import 'package:rafiq/features/mutashabihat_filter/data/mut_scope.dart';
 import 'package:rafiq/features/mutashabihat_filter/presentation/mut_scope_sheet.dart';
@@ -283,6 +284,9 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
     );
     if (options == null || !mounted) return;
     await MutExportOptionsStore.save(options);
+    if (!mounted) return;
+    final go = await confirmMutExport(context, options);
+    if (!go || !mounted) return;
 
     final usePairs = !single && options.usePairs && pairs.isNotEmpty;
     final count = single ? 1 : (usePairs ? pairs.length : groups.length);
@@ -316,6 +320,7 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
               );
 
     setState(() => _exporting = true);
+    final progress = showExportProgress(context);
     try {
       final mushaf = options.ayahStyle == MutAyahStyle.mushafPage && options.format != MutExportFormat.docx
           ? MutMushafAyahRenderer()
@@ -325,6 +330,7 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
         options: options,
         baseName: _exportName(usePairs, single),
         mushaf: mushaf,
+        onProgress: progress.update,
       );
     } catch (e) {
       if (mounted) {
@@ -333,6 +339,7 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
         );
       }
     } finally {
+      progress.close();
       if (mounted) setState(() => _exporting = false);
     }
   }

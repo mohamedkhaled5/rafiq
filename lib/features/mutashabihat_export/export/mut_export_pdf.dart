@@ -135,6 +135,7 @@ class MutExportPdf {
     MutExportOptions options, {
     MutMushafAyahRenderer? mushaf,
     ExamSheet sheet = const ExamSheet(),
+    void Function(String label, double? value)? onProgress,
   }) async {
     final keep = <TextPainter>[]; // disposed at the end
     TextPainter track(TextPainter p) {
@@ -149,11 +150,13 @@ class MutExportPdf {
     final bands = <MutExportAyah, List<MutMushafBand>>{};
     if (mushafRenderer != null) {
       await mushafRenderer.open();
-      for (final g in doc.groups) {
-        for (final a in g.ayahs) {
-          final list = await mushafRenderer.render(a, width: _contentW, pixelRatio: _scale);
-          if (list.isNotEmpty) bands[a] = list;
-        }
+      final all = [for (final g in doc.groups) ...g.ayahs];
+      var done = 0;
+      for (final a in all) {
+        final list = await mushafRenderer.render(a, width: _contentW, pixelRatio: _scale);
+        if (list.isNotEmpty) bands[a] = list;
+        done++;
+        onProgress?.call('برسم الآيات من صفحة المصحف (${arDigits(done)} من ${arDigits(all.length)})', null);
       }
     }
 
@@ -276,6 +279,7 @@ class MutExportPdf {
     final totalPages = pages.length;
     final doc_ = pw.Document();
     for (var n = 0; n < pages.length; n++) {
+      onProgress?.call('بجهّز صفحة ${arDigits(n + 1)} من ${arDigits(totalPages)}', totalPages == 0 ? null : n / totalPages);
       final recorder = ui.PictureRecorder();
       final canvas = ui.Canvas(recorder);
       canvas.scale(_scale);

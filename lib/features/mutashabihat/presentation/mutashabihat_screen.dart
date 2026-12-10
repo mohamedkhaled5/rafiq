@@ -8,6 +8,7 @@ import 'package:rafiq/features/mutashabihat/data/mutashabihat_finder.dart';
 import 'package:rafiq/features/mutashabihat_export/data/mut_export_options.dart';
 import 'package:rafiq/features/mutashabihat_export/domain/mut_export_content.dart';
 import 'package:rafiq/features/mutashabihat_export/export/mut_export_service.dart';
+import 'package:rafiq/features/mutashabihat_export/presentation/mut_export_progress.dart';
 import 'package:rafiq/features/mutashabihat_export/presentation/mut_export_sheet.dart';
 import 'package:rafiq/features/mutashabihat_filter/data/mut_scope.dart';
 import 'package:rafiq/features/mutashabihat_filter/presentation/mut_scope_sheet.dart';
@@ -223,6 +224,9 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
     );
     if (options == null || !mounted) return;
     await MutExportOptionsStore.save(options);
+    if (!mounted) return;
+    final go = await confirmMutExport(context, options);
+    if (!go || !mounted) return;
 
     final count = single ? 1 : groups.length;
     final settings = <String>[
@@ -241,11 +245,13 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
     );
 
     setState(() => _exporting = true);
+    final progress = showExportProgress(context);
     try {
       await MutExportService().export(
         doc: doc,
         options: options,
         baseName: _exportName(single),
+        onProgress: progress.update,
       );
     } catch (e) {
       if (mounted) {
@@ -254,6 +260,7 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
         );
       }
     } finally {
+      progress.close();
       if (mounted) setState(() => _exporting = false);
     }
   }

@@ -17,6 +17,7 @@ class MutExportService {
     required MutExportOptions options,
     required String baseName,
     MutMushafAyahRenderer? mushaf,
+    void Function(String label, double? value)? onProgress,
   }) async {
     final sheet = await ExamSheetSettings.load();
     final dir = await getTemporaryDirectory();
@@ -24,13 +25,21 @@ class MutExportService {
     final paths = <String>[];
     try {
       if (options.format != MutExportFormat.docx) {
-        final bytes = await MutExportPdf().build(doc, options, mushaf: mushaf, sheet: sheet);
+        onProgress?.call('بجهّز ملف الـPDF…', null);
+        final bytes = await MutExportPdf().build(
+          doc,
+          options,
+          mushaf: mushaf,
+          sheet: sheet,
+          onProgress: onProgress,
+        );
         final file = File('${dir.path}/$baseName.pdf');
         await file.writeAsBytes(bytes, flush: true);
         files.add(XFile(file.path, mimeType: 'application/pdf'));
         paths.add(file.path);
       }
       if (options.format != MutExportFormat.pdf) {
+        onProgress?.call('بكتب ملف الـWord…', null);
         final bytes = MutExportDocx().build(doc, options, sheet: sheet);
         final file = File('${dir.path}/$baseName.docx');
         await file.writeAsBytes(bytes, flush: true);
@@ -44,6 +53,7 @@ class MutExportService {
       mushaf?.dispose();
     }
     if (files.isEmpty) return paths;
+    onProgress?.call('بفتح شاشة المشاركة…', 1);
     await SharePlus.instance.share(ShareParams(files: files));
     return paths;
   }
