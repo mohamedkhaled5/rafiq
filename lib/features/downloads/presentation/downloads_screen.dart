@@ -2,6 +2,7 @@ import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
 import 'package:rafiq/features/downloads/presentation/download_progress.dart';
+import 'package:rafiq/features/downloads/presentation/current_downloads_screen.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
 import 'package:rafiq/features/surah_audio/data/surah_reciters.dart';
 
@@ -82,6 +83,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           animation: _dm,
           builder: (context, _) => Column(
             children: [
+              if (_dm.activeCount > 0) ...[
+                const CurrentDownloadsView(embedded: true),
+                const Divider(height: 1),
+              ],
               SwitchListTile(
                 dense: true,
                 title: const Text('التحميل على الواي فاي فقط'),

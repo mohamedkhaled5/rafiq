@@ -22,6 +22,7 @@ import 'package:rafiq/features/wird/data/wird_store.dart';
 import 'package:rafiq/features/wird/presentation/wird_mark.dart';
 import 'package:rafiq/features/mushaf/domain/page_navigation.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
+import 'package:rafiq/features/downloads/presentation/download_progress.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
 import 'package:rafiq/features/quran/domain/repositories/quran_repository.dart';
 
@@ -951,6 +952,19 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               'التحميلات (تفاسير وتلاوات بدون نت)',
               () => nav.pushNamed('/downloads'),
             ),
+            AnimatedBuilder(
+              animation: DownloadManager.instance,
+              builder: (context, _) {
+                final active = DownloadManager.instance.activeCount;
+                return _menuTile(
+                  Icons.downloading,
+                  active > 0
+                      ? 'التحميلات الحالية ($active)'
+                      : 'التحميلات الحالية',
+                  () => nav.pushNamed('/current-downloads'),
+                );
+              },
+            ),
             _menuSection('عن التطبيق'),
             _menuTile(
               Icons.info_outline,
@@ -1273,6 +1287,57 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
             left: 12,
             child: CircularProgressIndicator(),
           ),
+        // دايرة صغيرة في الركن طول ما فيه تحميل شغال: بتقول بينزل إيه
+        // ونسبته، ولما تدوس عليها بتفتح صفحة التحميلات الحالية.
+        Positioned(
+          top: 12,
+          right: 12,
+          child: AnimatedBuilder(
+            animation: DownloadManager.instance,
+            builder: (context, _) {
+              final dm = DownloadManager.instance;
+              if (dm.activeCount == 0) return const SizedBox.shrink();
+              final first = dm.tasks.first;
+              final scheme = Theme.of(context).colorScheme;
+              return Material(
+                color: scheme.surface,
+                elevation: 3,
+                borderRadius: BorderRadius.circular(20),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () =>
+                      Navigator.of(context).pushNamed('/current-downloads'),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(6, 4, 10, 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ProgressRing(
+                          value: first.progress,
+                          size: 24,
+                          strokeWidth: 2.5,
+                          showLabel: false,
+                        ),
+                        const SizedBox(width: 6),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 130),
+                          child: Text(
+                            dm.activeCount == 1
+                                ? first.title
+                                : '${dm.activeCount} تحميل',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
       ],
     );
   }
@@ -1725,3 +1790,4 @@ class _TafsirTileState extends State<_TafsirTile> {
     );
   }
 }
+
