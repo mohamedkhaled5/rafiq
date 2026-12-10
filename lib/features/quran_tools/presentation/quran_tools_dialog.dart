@@ -3,6 +3,8 @@
 // وبتتخزن، ولو مش متاحة بتظهر رسالة هادية من غير ما تبوّظ حاجة.
 
 import 'package:flutter/material.dart';
+import 'package:rafiq/features/downloads/data/download_manager.dart';
+import 'package:rafiq/features/downloads/presentation/download_progress.dart';
 import 'package:rafiq/features/quran_tools/data/quran_tools_api.dart';
 import 'package:rafiq/features/quran_tools/data/quran_tools_store.dart';
 
@@ -32,11 +34,22 @@ Future<_ToolsData> _load(int sura, int ayah, int word) async {
 
   var words = await QuranToolsStore.readQiraatAyah(sura, ayah);
   if (words == null) {
+    // أول مرة بس بنجيبها من النت، فبنسجلها كتحميل علشان تبان في
+    // صفحة التحميلات الحالية لو الشبكة كانت بطيئة.
+    final manager = DownloadManager.instance;
+    manager.trackExternal(
+      id: 'q:$sura:$ayah',
+      group: DownloadGroup.qiraat,
+      title: 'قراءات الآية $ayah',
+      subtitle: 'سورة $sura',
+    );
     try {
       words = await QuranToolsApi.instance.fetchQiraatAyah(sura, ayah);
       await QuranToolsStore.writeQiraatAyah(sura, ayah, words);
     } catch (_) {
       online = false;
+    } finally {
+      manager.finishExternal('q:$sura:$ayah');
     }
   }
   qiraat = words?[word];
@@ -66,7 +79,7 @@ Future<void> showQuranToolsDialog(
               if (snap.connectionState != ConnectionState.done) {
                 body.add(const Padding(
                   padding: EdgeInsets.all(24),
-                  child: Center(child: CircularProgressIndicator()),
+                  child: Center(child: ProgressRing(value: null, size: 44)),
                 ));
               } else {
                 final d = snap.data;
@@ -150,3 +163,4 @@ Widget _section(BuildContext context, String title, String? text, String empty) 
     ),
   );
 }
+
