@@ -1198,7 +1198,16 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     }
 
     if (_page == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 12),
+            Text('بفتح المصحف...'),
+          ],
+        ),
+      );
     }
 
     return Stack(
@@ -1282,10 +1291,29 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
           ),
         ),
         if (_loading)
-          const Positioned(
+          Positioned(
             top: 12,
             left: 12,
-            child: CircularProgressIndicator(),
+            child: Material(
+              color: Theme.of(context).colorScheme.surface,
+              elevation: 2,
+              borderRadius: BorderRadius.circular(16),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: 6),
+                    Text('بجهّز الصفحة', style: TextStyle(fontSize: 12)),
+                  ],
+                ),
+              ),
+            ),
           ),
         // دايرة صغيرة في الركن طول ما فيه تحميل شغال: بتقول بينزل إيه
         // ونسبته، ولما تدوس عليها بتفتح صفحة التحميلات الحالية.
