@@ -7,8 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qvp_flutter/qvp_flutter.dart';
-import 'package:rafiq/features/mutashabihat_filter/data/mut_filter.dart';
-import 'package:rafiq/features/mutashabihat_filter/presentation/mut_filter_sheet.dart';
+import 'package:rafiq/features/mutashabihat_filter/data/mut_scope.dart';
+import 'package:rafiq/features/mutashabihat_filter/presentation/mut_scope_sheet.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
 import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
 import 'package:rafiq/features/search/data/mushaf_search_index.dart';
@@ -36,8 +36,8 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
   SimilarAyatResult? _result;
   int _usedScore = 70;
   int _usedShared = 4;
-  MutFilterState? _filter; // الفلتر المتقدم (فوق النتائج)
-  MutFilterData? _fdata;
+  MutScope? _scopeFilter; // الفلتر: أساس واحد والمقارنة بيه
+  MutScopeData? _sdata;
 
   static const _scopeNames = ['كل القرآن', 'سور', 'أجزاء', 'صفحات'];
   static const _scopeMax = [0, 114, 30, 604];
@@ -45,17 +45,17 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
   @override
   void initState() {
     super.initState();
-    MutFilterData.load().then((d) {
-      if (mounted) setState(() => _fdata = d);
+    MutScopeData.load().then((d) {
+      if (mounted) setState(() => _sdata = d);
     });
   }
 
-  Future<void> _editFilter() async {
-    final c = await pickMutFilter(context, _filter);
+  Future<void> _editScope() async {
+    final c = await pickMutScope(context, _scopeFilter);
     if (c == null || !mounted) return;
     setState(() {
-      _fdata = c.data;
-      _filter = c.state;
+      _sdata = c.data;
+      _scopeFilter = c.scope;
     });
   }
 
@@ -88,28 +88,41 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
   }
 
   /// يحضّر آيات النطاق من كلمات المصحف المحفوظة في التطبيق (بدون إنترنت).
-  Future<List<SimilarAyah>> _loadAyahs(int from, int to) async {
+  /// لو [resolver] موجود، الآيات بتتاخد من الأساس والمقارنة بس.
+  Future<List<SimilarAyah>> _loadAyahs(
+    int from,
+    int to,
+    MutScopeResolver? resolver,
+  ) async {
     final index = await MushafSearchIndex.load();
     var firstPage = 1;
     var lastPage = 604;
     var firstSurah = 1;
     var lastSurah = 114;
-    if (_scope == 1) {
-      firstSurah = from;
-      lastSurah = to;
-    } else if (_scope == 2) {
-      final pages = await _juzPages(from, to);
-      firstPage = pages.$1;
-      lastPage = pages.$2;
-    } else if (_scope == 3) {
-      firstPage = from;
-      lastPage = to;
+    if (resolver == null) {
+      if (_scope == 1) {
+        firstSurah = from;
+        lastSurah = to;
+      } else if (_scope == 2) {
+        final pages = await _juzPages(from, to);
+        firstPage = pages.$1;
+        lastPage = pages.$2;
+      } else if (_scope == 3) {
+        firstPage = from;
+        lastPage = to;
+      }
     }
 
     final byAyah = <int, List<MushafSearchHit>>{};
     for (final hit in index.allWords) {
-      if (hit.surah < firstSurah || hit.surah > lastSurah) continue;
-      if (hit.page < firstPage || hit.page > lastPage) continue;
+      if (resolver == null) {
+        if (hit.surah < firstSurah || hit.surah > lastSurah) continue;
+        if (hit.page < firstPage || hit.page > lastPage) continue;
+      } else if (!resolver.inEither(
+        resolver.data.member(hit.surah, hit.ayah, hit.page),
+      )) {
+        continue;
+      }
       (byAyah[hit.surah * 1000 + hit.ayah] ??= <MushafSearchHit>[]).add(hit);
     }
 
@@ -148,7 +161,12 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
     }
     var from = 1;
     var to = 1;
-    if (_scope != 0) {
+    final scopeFilter = _scopeFilter;
+    final sdata = _sdata;
+    final resolver = (scopeFilter != null && sdata != null)
+        ? MutScopeResolver(sdata, scopeFilter)
+        : null;
+    if (resolver == null && _scope != 0) {
       final f = int.tryParse(_fromCtl.text.trim());
       final t = int.tryParse(_toCtl.text.trim());
       final max = _scopeMax[_scope];
@@ -167,12 +185,23 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
     });
     await Future<void>.delayed(const Duration(milliseconds: 30));
     try {
-      final ayahs = await _loadAyahs(from, to);
+      final ayahs = await _loadAyahs(from, to, resolver);
+      final Set<int>? baseIds = resolver == null
+          ? null
+          : <int>{
+              for (final a in ayahs)
+                if (resolver.inBase(
+                  resolver.data.member(a.surah, a.ayah, a.page),
+                ))
+                  a.id,
+            };
       final result = const SimilarAyatEngine().find(
         ayahs,
         minScore: _minScore / 100,
         minShared: shared,
         includeExact: _includeExact,
+        baseIds: baseIds,
+        includeInsideBase: resolver?.scope.includeInsideBase ?? false,
       );
       if (!mounted) return;
       setState(() {
@@ -213,7 +242,7 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
         onChanged: hint ? (_) => setState(() {}) : null,
         decoration: InputDecoration(
           labelText: label,
-          helperText: hint ? mutRangeHint(_fdata, _scope, controller.text) : null,
+          helperText: hint ? scopeRangeHint(_sdata, _scope, controller.text) : null,
           helperMaxLines: 2,
           border: const OutlineInputBorder(),
           isDense: true,
@@ -354,25 +383,36 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
   Widget build(BuildContext context) {
     final surahs = ref.watch(examSurahsProvider).value ?? const <Surah>[];
     final result = _result;
-    final f = _filter;
-    final d = _fdata;
+    final f = _scopeFilter;
+    final d = _sdata;
+    final resolver = (f != null && d != null) ? MutScopeResolver(d, f) : null;
     final shownGroups = result == null
         ? const <SimilarGroup>[]
-        : (f != null && d != null ? filterSimilarGroups(result.groups, f, d) : result.groups);
+        : (resolver != null ? filterSimilarGroups(result.groups, resolver) : result.groups);
     final shownPairs = result == null
         ? const <SimilarPair>[]
-        : (f != null && d != null ? filterSimilarPairs(result.pairs, f, d) : result.pairs);
+        : (resolver != null ? filterSimilarPairs(result.pairs, resolver) : result.pairs);
     return Scaffold(
       appBar: AppBar(
- actions: [ const HelpButton(helpKey: 'similar_ayat') ],
-title: const Text('المتشابهات الجزئية'), centerTitle: true),
+        actions: [
+          IconButton(
+            onPressed: _busy ? null : _editScope,
+            icon: Icon(f == null ? Icons.filter_alt_outlined : Icons.filter_alt),
+            color: f == null ? null : Theme.of(context).colorScheme.primary,
+            tooltip: 'فلتر المتشابهات',
+          ),
+          const HelpButton(helpKey: 'similar_ayat'),
+        ],
+        title: const Text('المتشابهات الجزئية'),
+        centerTitle: true,
+      ),
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
             child: Column(
               children: [
-                Row(
+                if (f == null) Row(
                   children: [
                     Expanded(
                       child: DropdownButtonFormField<int>(
@@ -478,13 +518,13 @@ title: const Text('المتشابهات الجزئية'), centerTitle: true),
             Expanded(
               child: Column(
                 children: [
-                  MutFilterBar(
+                  MutScopeBar(
                     state: f,
                     data: d,
                     shown: _grouped ? shownGroups.length : shownPairs.length,
                     total: _grouped ? result.groups.length : result.pairs.length,
-                    onEdit: _editFilter,
-                    onClear: () => setState(() => _filter = null),
+                    onEdit: _editScope,
+                    onClear: () => setState(() => _scopeFilter = null),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
@@ -492,15 +532,17 @@ title: const Text('المتشابهات الجزئية'), centerTitle: true),
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          result.pairs.isEmpty
-                              ? 'مفيش نتائج بالدرجة دي. جرّب تنزّل النسبة أو تقلّل الكلمات المشتركة.'
+                          (_grouped ? shownGroups.isEmpty : shownPairs.isEmpty)
+                              ? (resolver == null
+                                    ? 'مفيش نتائج بالدرجة دي. جرّب تنزّل النسبة أو تقلّل الكلمات المشتركة.'
+                                    : 'مفيش متشابهات جوه الأساس اللي اخترته. جرّب تنزّل النسبة أو الكلمات المشتركة، أو قارن بباقي القرآن.')
                               : _grouped
                               ? (result.groups.length >= 300
                                     ? 'أول 300 مجموعة، الأكبر الأول (أقل نسبة $_usedScore%، وأقل $_usedShared كلمة مشتركة).'
-                                    : '${result.groups.length} مجموعة، الأكبر الأول (أقل نسبة $_usedScore%، وأقل $_usedShared كلمة مشتركة).')
+                                    : '${shownGroups.length} مجموعة، الأكبر الأول (أقل نسبة $_usedScore%، وأقل $_usedShared كلمة مشتركة).')
                               : (result.pairs.length >= 300
                                     ? 'أول 300 زوج (أقل نسبة $_usedScore%، وأقل $_usedShared كلمة مشتركة).'
-                                    : '${result.pairs.length} زوج (أقل نسبة $_usedScore%، وأقل $_usedShared كلمة مشتركة).'),
+                                    : '${shownPairs.length} زوج (أقل نسبة $_usedScore%، وأقل $_usedShared كلمة مشتركة).'),
                         ),
                         const SizedBox(height: 4),
                         Text(
