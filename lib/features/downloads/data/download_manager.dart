@@ -90,7 +90,7 @@ class DownloadTask {
   }
 
   void setProgress(double? value) {
-    progress = value == null ? null : value.clamp(0.0, 1.0).toDouble();
+    progress = value?.clamp(0.0, 1.0).toDouble();
   }
 
   /// تحديث البايتات، ومعاها النسبة لو الحجم الكلي معروف.
