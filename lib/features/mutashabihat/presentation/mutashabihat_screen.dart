@@ -5,8 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qvp_flutter/qvp_flutter.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
 import 'package:rafiq/features/mutashabihat/data/mutashabihat_finder.dart';
-import 'package:rafiq/features/mutashabihat_filter/data/mut_filter.dart';
-import 'package:rafiq/features/mutashabihat_filter/presentation/mut_filter_sheet.dart';
+import 'package:rafiq/features/mutashabihat_filter/data/mut_scope.dart';
+import 'package:rafiq/features/mutashabihat_filter/presentation/mut_scope_sheet.dart';
 import 'package:rafiq/features/search/data/mushaf_search_index.dart';
 
 /// العبارات المكررة في المصحف: تحسب من نص المصحف نفسه بدون إنترنت.
@@ -31,8 +31,8 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
   String? _error;
   MutResult? _result;
   int _usedLength = 3;
-  MutFilterState? _filter; // الفلتر المتقدم (فوق النتائج)
-  MutFilterData? _fdata;
+  MutScope? _scopeFilter; // الفلتر: أساس واحد والمقارنة بيه
+  MutScopeData? _sdata;
 
   static const _scopeNames = ['كل القرآن', 'سور', 'أجزاء', 'صفحات'];
   static const _scopeMax = [0, 114, 30, 604];
@@ -40,17 +40,17 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
   @override
   void initState() {
     super.initState();
-    MutFilterData.load().then((d) {
-      if (mounted) setState(() => _fdata = d);
+    MutScopeData.load().then((d) {
+      if (mounted) setState(() => _sdata = d);
     });
   }
 
-  Future<void> _editFilter() async {
-    final c = await pickMutFilter(context, _filter);
+  Future<void> _editScope() async {
+    final c = await pickMutScope(context, _scopeFilter);
     if (c == null || !mounted) return;
     setState(() {
-      _fdata = c.data;
-      _filter = c.state;
+      _sdata = c.data;
+      _scopeFilter = c.scope;
     });
   }
 
@@ -90,8 +90,13 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
       setState(() => _error = 'أقل عدد تكرار لازم يكون 2 أو أكثر.');
       return;
     }
+    final scopeFilter = _scopeFilter;
+    final sdata = _sdata;
+    final resolver = (scopeFilter != null && sdata != null)
+        ? MutScopeResolver(sdata, scopeFilter)
+        : null;
     var from = 1, to = 1;
-    if (_scope != 0) {
+    if (resolver == null && _scope != 0) {
       final f = int.tryParse(_fromCtl.text.trim());
       final t = int.tryParse(_toCtl.text.trim());
       final max = _scopeMax[_scope];
@@ -111,19 +116,27 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
     try {
       final index = await MushafSearchIndex.load();
       var firstPage = 1, lastPage = 604, firstSurah = 1, lastSurah = 114;
-      if (_scope == 1) {
-        firstSurah = from;
-        lastSurah = to;
-      } else if (_scope == 2) {
-        (firstPage, lastPage) = await _pageRange(from, to);
-      } else if (_scope == 3) {
-        firstPage = from;
-        lastPage = to;
+      if (resolver == null) {
+        if (_scope == 1) {
+          firstSurah = from;
+          lastSurah = to;
+        } else if (_scope == 2) {
+          (firstPage, lastPage) = await _pageRange(from, to);
+        } else if (_scope == 3) {
+          firstPage = from;
+          lastPage = to;
+        }
       }
       final words = <MutWord>[];
       for (final h in index.allWords) {
-        if (h.surah < firstSurah || h.surah > lastSurah) continue;
-        if (h.page < firstPage || h.page > lastPage) continue;
+        if (resolver == null) {
+          if (h.surah < firstSurah || h.surah > lastSurah) continue;
+          if (h.page < firstPage || h.page > lastPage) continue;
+        } else if (!resolver.inEither(
+          resolver.data.member(h.surah, h.ayah, h.page),
+        )) {
+          continue;
+        }
         final parts = h.text.split(' ');
         final shown = h.wordNumber - 1 < parts.length ? parts[h.wordNumber - 1] : h.word;
         words.add(MutWord(
@@ -175,7 +188,7 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
             onChanged: hint ? (_) => setState(() {}) : null,
             decoration: InputDecoration(
               labelText: label,
-              helperText: hint ? mutRangeHint(_fdata, _scope, c.text) : null,
+              helperText: hint ? scopeRangeHint(_sdata, _scope, c.text) : null,
               helperMaxLines: 2,
               border: const OutlineInputBorder(),
               isDense: true,
@@ -219,15 +232,26 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
   @override
   Widget build(BuildContext context) {
     final r = _result;
-    final f = _filter;
-    final d = _fdata;
+    final f = _scopeFilter;
+    final d = _sdata;
+    final resolver = (f != null && d != null) ? MutScopeResolver(d, f) : null;
     final shownGroups = r == null
         ? const <MutGroup>[]
-        : (f != null && d != null ? filterMutGroups(r, f, d) : r.groups);
+        : (resolver != null ? filterMutGroups(r, resolver) : r.groups);
     return Scaffold(
       appBar: AppBar(
- actions: [ const HelpButton(helpKey: 'mutashabihat') ],
-title: const Text('المتشابهات (عبارات مكررة)'), centerTitle: true),
+        actions: [
+          IconButton(
+            onPressed: _busy ? null : _editScope,
+            icon: Icon(f == null ? Icons.filter_alt_outlined : Icons.filter_alt),
+            color: f == null ? null : Theme.of(context).colorScheme.primary,
+            tooltip: 'فلتر المتشابهات',
+          ),
+          const HelpButton(helpKey: 'mutashabihat'),
+        ],
+        title: const Text('المتشابهات (عبارات مكررة)'),
+        centerTitle: true,
+      ),
       body: Column(
         children: [
           Padding(
@@ -238,7 +262,7 @@ title: const Text('المتشابهات (عبارات مكررة)'), centerTitle
                 _field(_minCtl, 'أقل عدد تكرار'),
               ]),
               const SizedBox(height: 8),
-              Row(children: [
+              if (f == null) Row(children: [
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -294,20 +318,22 @@ title: const Text('المتشابهات (عبارات مكررة)'), centerTitle
             ),
           if (_error != null) Padding(padding: const EdgeInsets.all(12), child: Text(_error!)),
           if (r != null && !_busy) ...[
-            MutFilterBar(
+            MutScopeBar(
               state: f,
               data: d,
               shown: shownGroups.length,
               total: r.groups.length,
-              onEdit: _editFilter,
-              onClear: () => setState(() => _filter = null),
+              onEdit: _editScope,
+              onClear: () => setState(() => _scopeFilter = null),
             ),
             Padding(
               padding: const EdgeInsets.all(12),
               child: Text(
-                r.totalGroups == 0
-                    ? 'لا توجد عبارات مكررة بهذه الإعدادات.'
-                    : '${r.totalGroups} عبارة من $_usedLength كلمات (الأكثر تكرارًا أولًا). مرّر لأسفل لرؤية الكل.',
+                shownGroups.isEmpty
+                    ? (resolver == null
+                        ? 'لا توجد عبارات مكررة بهذه الإعدادات.'
+                        : 'مفيش عبارات متكررة جوه الأساس اللي اخترته ومقارنته. جرّب تقلّل عدد الكلمات أو أقل عدد تكرار، أو غيّر المقارنة.')
+                    : '${shownGroups.length} عبارة من $_usedLength كلمات (الأكثر تكرارًا أولًا). مرّر لأسفل لرؤية الكل.',
               ),
             ),
             Expanded(

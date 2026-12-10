@@ -27,12 +27,21 @@ class SimilarAyatEngine {
   /// Ayahs with exactly the same words in the same order are skipped unless
   /// [includeExact] is true (those are the old engine's job). Ayahs with the
   /// same words in another order are kept and flagged.
+  ///
+  /// When [baseIds] is given, only the ayahs in it are used as the anchor side
+  /// of a comparison, so every pair has one side inside the base and the other
+  /// outside it. That is what the mutashabihat filter needs, and it is also
+  /// cheaper: a surah against the whole Quran compares one surah, not every
+  /// ayah with every ayah. With [includeInsideBase] the ayahs of the base are
+  /// also compared with each other.
   SimilarAyatResult find(
     List<SimilarAyah> ayahs, {
     double minScore = 0.7,
     int minShared = 4,
     bool includeExact = false,
     int limit = 300,
+    Set<int>? baseIds,
+    bool includeInsideBase = false,
   }) {
     // Stop signs have an empty key: they are ignored in matching (they are
     // still shown in the text). `ck` holds the words that count, `ci` where
@@ -70,6 +79,8 @@ class SimilarAyatEngine {
 
     for (var i = 0; i < list.length; i++) {
       final a = list[i];
+      // مع فلتر الأساس: المقارنة بتبدأ من آيات الأساس بس.
+      if (baseIds != null && !baseIds.contains(a.id)) continue;
       final distinct = ck[i].toSet().toList()
         ..sort((x, y) {
           final fx = frequency[x] ?? 0;
@@ -86,7 +97,13 @@ class SimilarAyatEngine {
         final posting = postings[w];
         if (posting == null) continue;
         for (final j in posting) {
-          if (j <= i) continue;
+          if (j == i) continue;
+          if (baseIds == null) {
+            if (j <= i) continue;
+          } else if (baseIds.contains(list[j].id)) {
+            // آية جوه الأساس: تتحسب لو مفتاح «جوه الأساس» مفتوح، ومرة واحدة.
+            if (!includeInsideBase || j <= i) continue;
+          }
           if (hits[j] == 0) touched.add(j);
           hits[j] = hits[j] + 1;
         }
