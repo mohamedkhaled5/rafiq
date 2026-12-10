@@ -205,8 +205,9 @@ class _ExamSetupScreenState extends ConsumerState<ExamSetupScreen> {
         // More models: the same settings, built again (each one is random).
         // Repeated questions between models are allowed.
         final modelCount = int.tryParse(_models.text.trim()) ?? 1;
-        if (modelCount < 1 || modelCount > 20)
+        if (modelCount < 1 || modelCount > 20) {
           throw StateError('عدد النماذج من 1 إلى 20.');
+        }
         for (var m = 1; m < modelCount; m++) {
           final next = TypedExamBuilder().build(
             range: range,

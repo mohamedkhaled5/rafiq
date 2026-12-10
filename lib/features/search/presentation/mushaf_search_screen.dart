@@ -94,7 +94,7 @@ title: const Text('البحث في المصحف')),
         ),
       if (_error != null) Padding(padding: const EdgeInsets.all(12), child: Text(_error!, textDirection: TextDirection.rtl)),
       if (!_busy && _results.isEmpty && _controller.text.isNotEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('لا توجد نتائج')),
-      Expanded(child: ListView.separated(itemCount: _results.length, separatorBuilder: (_, __) => const Divider(height: 1), itemBuilder: (context, i) {
+      Expanded(child: ListView.separated(itemCount: _results.length, separatorBuilder: (_, _) => const Divider(height: 1), itemBuilder: (context, i) {
         final hit = _results[i];
         return ListTile(
           title: RichText(textDirection: TextDirection.rtl, textAlign: TextAlign.justify, text: TextSpan(style: TextStyle(color: Theme.of(context).colorScheme.onSurface, fontSize: 20, height: 1.8), children: _highlightAyah(hit))),

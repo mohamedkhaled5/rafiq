@@ -91,10 +91,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     WirdStore.changes.addListener(_refreshWird);
     OfflineQuranData.load()
         .then((d) {
-          if (mounted)
+          if (mounted) {
             setState(
               () => _surahNames = {for (final s in d.surahs) s.number: s.name},
             );
+          }
         })
         .catchError((_) {});
   }
@@ -1761,11 +1762,12 @@ class _TafsirTileState extends State<_TafsirTile> {
       widget.global,
     );
     if (local != null) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _text = local;
           _offline = true;
         });
+      }
       return;
     }
     try {
@@ -1775,8 +1777,9 @@ class _TafsirTileState extends State<_TafsirTile> {
       );
       if (mounted) setState(() => _text = a.text);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'تعذر تحميل هذا التفسير (تأكد من الإنترنت).');
+      }
     }
   }
 
