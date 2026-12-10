@@ -1,204 +1,51 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:rafiq/core/database/migrations.dart';
 
 part 'app_database.g.dart';
 
-class Surahs extends Table {
-  IntColumn get number => integer()();
-  TextColumn get name => text()();
-  TextColumn get englishName => text()();
-  TextColumn get englishNameTranslation => text()();
-  IntColumn get numberOfAyahs => integer()();
-  TextColumn get revelationType => text()();
-  @override
-  Set<Column> get primaryKey => {number};
-}
-
-class Ayahs extends Table {
-  IntColumn get number => integer()();
-  IntColumn get surahNumber => integer().references(Surahs, #number)();
-  IntColumn get numberInSurah => integer()();
-  IntColumn get juz => integer()();
-  IntColumn get page => integer()();
-  IntColumn get hizbQuarter => integer()();
-  IntColumn get manzil => integer()();
-  IntColumn get ruku => integer()();
-  BoolColumn get sajda => boolean().withDefault(const Constant(false))();
-  @override
-  Set<Column> get primaryKey => {number};
-}
-
-class Editions extends Table {
-  TextColumn get identifier => text()();
-  TextColumn get name => text()();
-  TextColumn get englishName => text()();
-  TextColumn get language => text()();
-  TextColumn get format => text()();
-  TextColumn get type => text()();
-  TextColumn get direction => text()();
-  @override
-  Set<Column> get primaryKey => {identifier};
-}
-
-class AyahTexts extends Table {
-  IntColumn get ayahNumber => integer().references(Ayahs, #number)();
-  TextColumn get editionId => text().references(Editions, #identifier)();
-  TextColumn get ayahText => text().named('text')();
-  DateTimeColumn get fetchedAt => dateTime().withDefault(currentDateAndTime)();
-  @override
-  Set<Column> get primaryKey => {ayahNumber, editionId};
-}
-
-class Bookmarks extends Table {
-  TextColumn get id => text()();
-  IntColumn get ayahNumber => integer().references(Ayahs, #number)();
-  TextColumn get title => text().withDefault(const Constant(''))();
-  DateTimeColumn get createdAt => dateTime()();
-  @override
-  Set<Column> get primaryKey => {id};
-}
-
-class ReadingPositions extends Table {
-  TextColumn get id => text()();
-  IntColumn get ayahNumber => integer().references(Ayahs, #number)();
-  IntColumn get page => integer()();
-  DateTimeColumn get updatedAt => dateTime()();
-  @override
-  Set<Column> get primaryKey => {id};
-}
-
-class MemorizationPlans extends Table {
-  TextColumn get id => text()();
-  TextColumn get title => text()();
-  IntColumn get startAyah => integer()();
-  IntColumn get endAyah => integer()();
-  DateTimeColumn get createdAt => dateTime()();
-  DateTimeColumn get updatedAt => dateTime()();
-  @override
-  Set<Column> get primaryKey => {id};
-}
-
-class MemorizationTasks extends Table {
-  TextColumn get id => text()();
-  TextColumn get planId => text().references(MemorizationPlans, #id)();
-  TextColumn get taskType => text()();
-  IntColumn get startAyah => integer()();
-  IntColumn get endAyah => integer()();
-  DateTimeColumn get dueAt => dateTime()();
-  BoolColumn get isCompleted => boolean().withDefault(const Constant(false))();
-  @override
-  Set<Column> get primaryKey => {id};
-}
-
-class MemorizationLogs extends Table {
-  TextColumn get id => text()();
-  TextColumn get taskId => text().references(MemorizationTasks, #id)();
-  DateTimeColumn get completedAt => dateTime()();
-  IntColumn get rating => integer().nullable()();
-  TextColumn get notes => text().withDefault(const Constant(''))();
-  @override
-  Set<Column> get primaryKey => {id};
-}
-
-class SyncStates extends Table {
-  TextColumn get resource => text()();
-  DateTimeColumn get lastSyncedAt => dateTime().nullable()();
-  TextColumn get status => text()();
-  @override
-  Set<Column> get primaryKey => {resource};
-}
-
-@DriftDatabase(
-  tables: [
-    Surahs,
-    Ayahs,
-    Editions,
-    AyahTexts,
-    Bookmarks,
-    ReadingPositions,
-    MemorizationPlans,
-    MemorizationTasks,
-    MemorizationLogs,
-    SyncStates,
-  ],
-)
+/// Rafiq's local database.
+///
+/// Every table lives in ONE place: the versioned list in `migrations.dart`.
+/// To add a column or a table, add a new step there (see that file). The
+/// schema version is derived from that list, so it can never be forgotten.
+///
+/// The old typed Drift tables (Surahs, Ayahs, ...) were never read or written
+/// by any feature, so they were retired in version 2.
+@DriftDatabase(tables: [])
 class AppDatabase extends _$AppDatabase {
-  AppDatabase() : super(driftDatabase(name: 'rafiq_quran'));
+  AppDatabase({QueryExecutor? executor, List<DbMigration>? migrations})
+      : _migrations = migrations ?? appMigrations,
+        super(executor ?? driftDatabase(name: 'rafiq_quran'));
+
+  final List<DbMigration> _migrations;
 
   @override
-  int get schemaVersion => 1;
-  // Add this method inside AppDatabase, before deleteMushafBookmark or any other method.
+  int get schemaVersion => _migrations.last.version;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) => runMigrations(this, _migrations, from: 0),
+        onUpgrade: (m, from, to) =>
+            runMigrations(this, _migrations, from: from, to: to),
+      );
 
   /// Updates only the display name; the saved Mushaf location remains unchanged.
   Future<void> renameMushafBookmark({
     required String id,
     required String title,
   }) async {
-    await ensureMushafStorage();
     await customStatement(
       'UPDATE rafiq_mushaf_bookmarks SET title = ? WHERE id = ?',
       [title, id],
     );
   }
 
-  Future<void> upsertSurahs(List<SurahsCompanion> rows) async {
-    await batch((b) => b.insertAllOnConflictUpdate(surahs, rows));
-  }
-
-  Future<List<Surah>> getAllSurahs() => select(surahs).get();
-
-  Future<void> saveAyahs(List<AyahsCompanion> rows) async {
-    await batch((b) => b.insertAllOnConflictUpdate(ayahs, rows));
-  }
-
-  Future<void> saveAyahText(AyahTextsCompanion row) =>
-      into(ayahTexts).insertOnConflictUpdate(row);
-
-  Future<List<Ayah>> getAyahsForPage(int pageNumber) =>
-      (select(ayahs)
-            ..where((t) => t.page.equals(pageNumber))
-            ..orderBy([(t) => OrderingTerm.asc(t.number)]))
-          .get();
-
-  Future<void> saveBookmark(BookmarksCompanion row) =>
-      into(bookmarks).insertOnConflictUpdate(row);
-
-  Future<List<Bookmark>> getBookmarks() => (select(
-    bookmarks,
-  )..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).get();
-
-  Future<int> deleteBookmark(String id) =>
-      (delete(bookmarks)..where((t) => t.id.equals(id))).go();
-
-  /// Creates small local tables dedicated to the QVP Mushaf reader.
-  /// They are intentionally independent from the API Ayahs table so the
-  /// reader can persist a page even before Quran metadata has been cached.
-  Future<void> ensureMushafStorage() async {
-    await customStatement('''
-      CREATE TABLE IF NOT EXISTS rafiq_mushaf_reading_position (
-        id INTEGER PRIMARY KEY CHECK (id = 1),
-        page INTEGER NOT NULL,
-        updated_at TEXT NOT NULL
-      )
-    ''');
-
-    await customStatement('''
-      CREATE TABLE IF NOT EXISTS rafiq_mushaf_bookmarks (
-        id TEXT PRIMARY KEY NOT NULL,
-        page INTEGER NOT NULL,
-        surah INTEGER NOT NULL,
-        ayah INTEGER NOT NULL,
-        word INTEGER NOT NULL,
-        word_text TEXT NOT NULL,
-        title TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL
-      )
-    ''');
-  }
+  /// Kept so existing callers compile. Tables are created by the versioned
+  /// migrations in migrations.dart, so there is nothing to do here.
+  Future<void> ensureMushafStorage() async {}
 
   Future<void> saveMushafReadingPosition(int page) async {
-    await ensureMushafStorage();
-
     await customStatement(
       '''
     INSERT INTO rafiq_mushaf_reading_position (id, page, updated_at)
@@ -212,7 +59,6 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<int?> getLastMushafPage() async {
-    await ensureMushafStorage();
     final rows = await customSelect(
       'SELECT page FROM rafiq_mushaf_reading_position WHERE id = 1 LIMIT 1',
     ).get();
@@ -229,8 +75,6 @@ class AppDatabase extends _$AppDatabase {
     required String wordText,
     String title = '',
   }) async {
-    await ensureMushafStorage();
-
     await customStatement(
       '''
     INSERT INTO rafiq_mushaf_bookmarks
@@ -259,7 +103,6 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<List<Map<String, Object?>>> getMushafBookmarks() async {
-    await ensureMushafStorage();
     final rows = await customSelect('''
       SELECT id, page, surah, ayah, word, word_text, title, created_at
       FROM rafiq_mushaf_bookmarks
@@ -282,8 +125,6 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<int> deleteMushafBookmark(String id) async {
-    await ensureMushafStorage();
-
     return customUpdate(
       'DELETE FROM rafiq_mushaf_bookmarks WHERE id = ?',
       variables: [Variable.withString(id)],
@@ -295,27 +136,9 @@ class AppDatabase extends _$AppDatabase {
   // ---- Exam history (raw SQL, same approach as the Mushaf storage above, so
   // the generated app_database.g.dart does not need to be rebuilt). ----
 
-  Future<void> ensureExamStorage() async {
-    await customStatement('''
-      CREATE TABLE IF NOT EXISTS rafiq_exams (
-        id TEXT PRIMARY KEY NOT NULL,
-        title TEXT NOT NULL,
-        scope_label TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        json TEXT NOT NULL
-      )
-    ''');
-    await customStatement('''
-      CREATE TABLE IF NOT EXISTS rafiq_exam_questions (
-        exam_id TEXT NOT NULL,
-        position INTEGER NOT NULL,
-        type TEXT NOT NULL,
-        start_global INTEGER NOT NULL,
-        end_global INTEGER NOT NULL,
-        PRIMARY KEY (exam_id, position)
-      )
-    ''');
-  }
+  /// Kept so existing callers compile. Tables are created by the versioned
+  /// migrations in migrations.dart, so there is nothing to do here.
+  Future<void> ensureExamStorage() async {}
 
   /// Saves one exam and one row per question. [questions] items hold
   /// `position`, `type`, `startGlobal`, `endGlobal`.
@@ -327,7 +150,6 @@ class AppDatabase extends _$AppDatabase {
     required String json,
     required List<Map<String, Object>> questions,
   }) async {
-    await ensureExamStorage();
     await transaction(() async {
       await customStatement(
         'INSERT OR REPLACE INTO rafiq_exams (id, title, scope_label, created_at, json) VALUES (?, ?, ?, ?, ?)',
@@ -344,7 +166,6 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<List<Map<String, Object?>>> getExamRows() async {
-    await ensureExamStorage();
     final rows = await customSelect(
       'SELECT id, title, scope_label, created_at, json FROM rafiq_exams ORDER BY created_at DESC',
     ).get();
@@ -361,7 +182,6 @@ class AppDatabase extends _$AppDatabase {
 
   /// Every saved question range with its exam, for overlap checks.
   Future<List<Map<String, Object?>>> getExamQuestionRanges() async {
-    await ensureExamStorage();
     final rows = await customSelect('''
       SELECT q.exam_id, q.start_global, q.end_global, e.title, e.created_at
       FROM rafiq_exam_questions q
@@ -379,7 +199,6 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> deleteExamRow(String id) async {
-    await ensureExamStorage();
     await transaction(() async {
       await customStatement('DELETE FROM rafiq_exam_questions WHERE exam_id = ?', [id]);
       await customStatement('DELETE FROM rafiq_exams WHERE id = ?', [id]);
@@ -388,28 +207,12 @@ class AppDatabase extends _$AppDatabase {
 
   // ---- Cache of printed text lines per Mushaf page (raw SQL, no rebuild). ----
 
-  Future<void> ensureMushafLineStorage() async {
-    await customStatement('''
-      CREATE TABLE IF NOT EXISTS rafiq_mushaf_page_lines (
-        page INTEGER PRIMARY KEY NOT NULL,
-        text_lines INTEGER NOT NULL
-      )
-    ''');
-    await customStatement('''
-      CREATE TABLE IF NOT EXISTS rafiq_mushaf_ayah_lines (
-        surah INTEGER NOT NULL,
-        ayah INTEGER NOT NULL,
-        page INTEGER NOT NULL,
-        first_idx INTEGER NOT NULL,
-        last_idx INTEGER NOT NULL,
-        PRIMARY KEY (surah, ayah, page)
-      )
-    ''');
-  }
+  /// Kept so existing callers compile. Tables are created by the versioned
+  /// migrations in migrations.dart, so there is nothing to do here.
+  Future<void> ensureMushafLineStorage() async {}
 
   /// page -> number of text lines (banner and basmalah lines excluded).
   Future<Map<int, int>> getCachedPageLineCounts(int firstPage, int lastPage) async {
-    await ensureMushafLineStorage();
     final rows = await customSelect(
       'SELECT page, text_lines FROM rafiq_mushaf_page_lines WHERE page BETWEEN ? AND ?',
       variables: [Variable.withInt(firstPage), Variable.withInt(lastPage)],
@@ -423,7 +226,6 @@ class AppDatabase extends _$AppDatabase {
     required int textLines,
     required List<Map<String, int>> ayahRows,
   }) async {
-    await ensureMushafLineStorage();
     await transaction(() async {
       await customStatement('DELETE FROM rafiq_mushaf_ayah_lines WHERE page = ?', [page]);
       for (final r in ayahRows) {
@@ -440,7 +242,6 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<List<Map<String, int>>> getAyahLineRows(int firstPage, int lastPage) async {
-    await ensureMushafLineStorage();
     final rows = await customSelect(
       'SELECT surah, ayah, page, first_idx, last_idx FROM rafiq_mushaf_ayah_lines WHERE page BETWEEN ? AND ?',
       variables: [Variable.withInt(firstPage), Variable.withInt(lastPage)],
