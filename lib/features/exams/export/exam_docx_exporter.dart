@@ -90,6 +90,10 @@ class ExamDocxExporter {
           case ExportStyle.title:
           case ExportStyle.subtitle:
             b.write(_para(l.text, pt: 14, keepNext: keep));
+          case ExportStyle.mushafAnswer:
+            // The Word copy always keeps the answers as text; the band lines
+            // only exist in the teacher PDF.
+            break;
         }
       }
       b.write(_para('', pt: 8, after: 140));

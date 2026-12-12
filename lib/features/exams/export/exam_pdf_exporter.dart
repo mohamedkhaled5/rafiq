@@ -7,6 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:rafiq/features/exams/data/exam_sheet_settings.dart';
 import 'package:rafiq/features/exams/export/exam_export_content.dart';
 import 'package:rafiq/features/exams/export/exam_sheet_style.dart';
+import 'package:rafiq/features/exams/export/mushaf_band_renderer.dart';
 
 /// Builds an A4 PDF. Every page is drawn with Flutter's own text engine (the
 /// same one that shows the exam on screen) and placed in the PDF as an image,
@@ -40,6 +41,9 @@ class ExamPdfExporter {
         return const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF000000), height: 1.8);
       case ExportStyle.note:
         return const TextStyle(fontSize: 12, color: Color(0xFF555555), height: 1.7);
+      case ExportStyle.mushafAnswer:
+        // Drawn from the mushaf page, never set as text.
+        return const TextStyle(fontSize: 16, color: Color(0xFF000000), height: 1.8);
     }
   }
 
@@ -109,8 +113,14 @@ class ExamPdfExporter {
     });
   }
 
-  Future<Uint8List> build(ExamExportContent content, ExamSheet sheet) async {
+  Future<Uint8List> build(
+    ExamExportContent content,
+    ExamSheet sheet, {
+    MushafBandRenderer? bands,
+    String Function(int surahNumber)? surahName,
+  }) async {
     final keep = <TextPainter>[]; // disposed at the end
+    final bandImages = <MushafBand>[]; // disposed at the end
     TextPainter track(TextPainter p) {
       keep.add(p);
       return p;
@@ -134,6 +144,15 @@ class ExamPdfExporter {
       if (content.showForm) _formItem(keep),
     ];
     var modelsSeen = 0;
+    // Text lines of one block go on the sheet as one item, so a question is
+    // never split between two pages; a long one is split line by line.
+    void addTextLines(List<ExportLine> lines) {
+      if (lines.isEmpty) return;
+      for (final part in _splitIfTooTall(lines).map(track)) {
+        items.add(_textItem(part));
+      }
+    }
+
     for (final b in content.blocks) {
       if (b.length == 1 && b.first.style == ExportStyle.formTable) {
         items.add(_formItem(keep));
@@ -141,12 +160,41 @@ class ExamPdfExporter {
       }
       final isModelTitle = b.length == 1 && b.first.style == ExportStyle.modelTitle;
       final isKeyTitle = b.length == 1 && b.first.style == ExportStyle.keyTitle;
-      final parts = _splitIfTooTall(b).map(track).toList();
-      for (var i = 0; i < parts.length; i++) {
-        final newPage = i == 0 && (isKeyTitle || (isModelTitle && modelsSeen > 0));
-        items.add(_textItem(parts[i], newPage: newPage));
+      if (isModelTitle || isKeyTitle) {
+        final part = track(_painter(b));
+        items.add(_textItem(part, newPage: isKeyTitle || (isModelTitle && modelsSeen > 0)));
+        if (isModelTitle) modelsSeen++;
+        continue;
       }
-      if (isModelTitle) modelsSeen++;
+      // Teacher copy: the answer is drawn from the printed mushaf page in place
+      // of its text lines. The question's own lines stay as text around it.
+      final pending = <ExportLine>[];
+      for (final line in b) {
+        if (line.band == null) {
+          pending.add(line);
+          continue;
+        }
+        addTextLines(pending);
+        pending.clear();
+        final renderer = bands;
+        if (renderer == null) continue;
+        final rendered = await renderer.render(
+          line.band!,
+          width: _pageW - 2 * _margin,
+          pixelRatio: _scale,
+        );
+        bandImages.addAll(rendered);
+        for (final page in rendered) {
+          final surah = surahName?.call(page.surah) ?? '${page.surah}';
+          items.add(_bandItem(
+            page,
+            keep,
+            above: page.continuesBefore ? 'تابع - صفحة ${_digits(page.page)}' : null,
+            below: page.continuesBefore ? null : 'صفحة ${_digits(page.page)} - سورة $surah',
+          ));
+        }
+      }
+      addTextLines(pending);
     }
 
     // Place whole items on pages; an item is never split. Every page keeps
@@ -224,10 +272,83 @@ class ExamPdfExporter {
       ));
     }
     logo?.dispose();
+    for (final band in bandImages) {
+      band.image.dispose();
+    }
     for (final p in keep) {
       p.dispose();
     }
     return doc.save();
+  }
+
+  /// Arabic-Indic digits, as the app writes page and ayah numbers.
+  static String _digits(int n) {
+    const d = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+    return '$n'.split('').map((c) => d[int.parse(c)]).join();
+  }
+
+  /// One printed page of an answer, drawn from the mushaf page files at the
+  /// sheet's full width, with the page number written under it (or a
+  /// "continues" line above it when the answer runs on from an earlier page).
+  _Item _bandItem(
+    MushafBand band,
+    List<TextPainter> keep, {
+    required String? above,
+    required String? below,
+  }) {
+    final contentW = _pageW - 2 * _margin;
+    final aboveTp = above == null
+        ? null
+        : (TextPainter(
+            text: TextSpan(text: above, style: _style(ExportStyle.note)),
+            textDirection: TextDirection.rtl,
+          )..layout(minWidth: contentW, maxWidth: contentW));
+    final belowTp = below == null
+        ? null
+        : (TextPainter(
+            text: TextSpan(text: below, style: _style(ExportStyle.note)),
+            textDirection: TextDirection.rtl,
+            textAlign: TextAlign.center,
+          )..layout(minWidth: contentW, maxWidth: contentW));
+    if (aboveTp != null) keep.add(aboveTp);
+    if (belowTp != null) keep.add(belowTp);
+    final aboveH = aboveTp == null ? 0.0 : aboveTp.height + 4;
+    final belowH = belowTp == null ? 0.0 : belowTp.height + 6;
+    // The picture is fitted inside what is left of a fresh page, so a whole
+    // printed page never runs past the sheet's border.
+    final maxH = _pageH - _top - _margin - aboveH - belowH;
+    var w = contentW;
+    var h = w * band.aspect;
+    if (h > maxH) {
+      h = maxH;
+      w = h / band.aspect;
+    }
+    return _Item(aboveH + h + belowH, (canvas, top) {
+      var y = top;
+      if (aboveTp != null) {
+        aboveTp.paint(canvas, ui.Offset(_margin, y));
+        y += aboveH;
+      }
+      final x = _margin + (contentW - w) / 2;
+      canvas.drawImageRect(
+        band.image,
+        ui.Rect.fromLTWH(0, 0, band.image.width.toDouble(), band.image.height.toDouble()),
+        ui.Rect.fromLTWH(x, y, w, h),
+        ui.Paint()..filterQuality = ui.FilterQuality.high,
+      );
+      // A hairline so the page's own paper colour reads as a page.
+      canvas.drawRect(
+        ui.Rect.fromLTWH(x, y, w, h),
+        ui.Paint()
+          ..style = ui.PaintingStyle.stroke
+          ..strokeWidth = 0.5
+          ..color = const ui.Color(0xFFE3DFD3),
+      );
+      y += h;
+      if (belowTp != null) {
+        belowTp.paint(canvas, ui.Offset(_margin, y + 6));
+      }
+    });
   }
 }
 

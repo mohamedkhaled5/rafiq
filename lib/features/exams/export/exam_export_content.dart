@@ -1,12 +1,17 @@
 import 'package:rafiq/features/exams/domain/exam_models.dart';
+import 'package:rafiq/features/exams/export/mushaf_band_renderer.dart';
 import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
 
-enum ExportStyle { title, subtitle, label, plain, ayah, option, note, modelTitle, keyTitle, formTable }
+enum ExportStyle { title, subtitle, label, plain, ayah, option, note, modelTitle, keyTitle, formTable, mushafAnswer }
 
 class ExportLine {
-  const ExportLine(this.text, this.style);
+  const ExportLine(this.text, this.style, {this.band});
   final String text;
   final ExportStyle style;
+
+  /// Teacher copy only: the passage drawn from the printed mushaf page. When it
+  /// is set the line carries no text; the exporter draws the band instead.
+  final MushafAnswerRange? band;
 }
 
 /// Plain content of an exam sheet, shared by the PDF and Word exporters.
@@ -45,8 +50,9 @@ class ExamExportContent {
     required bool teacher,
     Map<int, List<QuranAyah>> fullAnswers = const {},
     bool trimAyahs = false,
+    bool mushafAnswers = false,
   }) {
-    final blocks = _questionBlocks(exam, surahName: surahName, teacher: teacher, fullAnswers: fullAnswers, trimAyahs: trimAyahs);
+    final blocks = _questionBlocks(exam, surahName: surahName, teacher: teacher, fullAnswers: fullAnswers, trimAyahs: trimAyahs, mushafAnswers: mushafAnswers);
     if (teacher) blocks.addAll(_answerKey([exam], surahName, withModelNames: false));
     return ExamExportContent(
       title: exam.title,
@@ -65,6 +71,7 @@ class ExamExportContent {
     required bool teacher,
     required List<Map<int, List<QuranAyah>>> fullAnswers,
     bool trimAyahs = false,
+    bool mushafAnswers = false,
   }) {
     final blocks = <List<ExportLine>>[];
     for (var m = 0; m < exams.length; m++) {
@@ -76,6 +83,7 @@ class ExamExportContent {
         teacher: teacher,
         fullAnswers: fullAnswers[m],
         trimAyahs: trimAyahs,
+        mushafAnswers: mushafAnswers,
       ));
     }
     if (teacher) blocks.addAll(_answerKey(exams, surahName, withModelNames: true));
@@ -165,6 +173,7 @@ class ExamExportContent {
     required bool teacher,
     required Map<int, List<QuranAyah>> fullAnswers,
     bool trimAyahs = false,
+    bool mushafAnswers = false,
   }) {
     String first3(String t) => trimAyahs ? firstWords(t, 3) : t;
     String last3(String t) => trimAyahs ? lastWords(t, 3) : t;
@@ -213,7 +222,22 @@ class ExamExportContent {
         // Teacher copy: the complete answer, from the first to the last ayah of
         // the question. Ayah text is copied unchanged from the Quran data.
         final answer = fullAnswers[q.order];
-        if (answer != null && answer.isNotEmpty) {
+        if (mushafAnswers) {
+          // The answer as the mushaf page prints it: one band per printed page,
+          // from the first line of the first ayah to the last line of the last
+          // one. The exporter draws it from the page files the reader uses.
+          lines.add(const ExportLine('الإجابة الكاملة:', ExportStyle.label));
+          lines.add(ExportLine(
+            '',
+            ExportStyle.mushafAnswer,
+            band: MushafAnswerRange(
+              startSurah: q.startSurah,
+              startAyah: q.startAyah,
+              endSurah: q.endSurah,
+              endAyah: q.endAyah,
+            ),
+          ));
+        } else if (answer != null && answer.isNotEmpty) {
           lines.add(const ExportLine('الإجابة الكاملة:', ExportStyle.label));
           var lastSurah = -1;
           for (final a in answer) {

@@ -1,11 +1,14 @@
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:rafiq/features/exams/data/exam_sheet_settings.dart';
 import 'package:rafiq/features/exams/domain/exam_models.dart';
 import 'package:rafiq/features/exams/export/exam_docx_exporter.dart';
 import 'package:rafiq/features/exams/export/exam_export_content.dart';
 import 'package:rafiq/features/exams/export/exam_pdf_exporter.dart';
+import 'package:rafiq/features/exams/export/mushaf_band_renderer.dart';
 import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -50,35 +53,81 @@ class ExamExportService {
   }) async {
     // Student PDF only: question ayahs are shortened to 3 words.
     final trim = !teacher && format == ExamExportFormat.pdf;
-    final ExamExportContent content;
-    if (models.length > 1) {
-      // Several models in one file: each one gets its own title and page.
-      final cache = <int, List<QuranAyah>>{};
-      final answers = <Map<int, List<QuranAyah>>>[];
-      for (final m in models) {
-        answers.add(teacher ? await _loadFullAnswers(m, loadSurah, cache) : <int, List<QuranAyah>>{});
+    // Teacher PDF only: every answer is drawn from the printed mushaf page the
+    // reader uses, instead of one ayah per line.
+    var mushafAnswers = teacher && format == ExamExportFormat.pdf;
+    final renderer = mushafAnswers ? MushafBandRenderer() : null;
+    if (renderer != null) {
+      try {
+        await renderer.open();
+      } catch (error) {
+        // No engine or atlas: the text answers are still better than nothing.
+        debugPrint('Mushaf answer pages unavailable: $error');
+        mushafAnswers = false;
       }
-      content = ExamExportContent.fromModels(
-        models,
-        surahName: surahName,
-        teacher: teacher,
-        fullAnswers: answers,
-        trimAyahs: trim,
-      );
-    } else {
-      final fullAnswers = teacher ? await _loadFullAnswers(exam, loadSurah) : <int, List<QuranAyah>>{};
-      content = ExamExportContent.from(
+    }
+
+    Future<ExamExportContent> buildContent({required bool bands}) async {
+      if (models.length > 1) {
+        // Several models in one file: each one gets its own title and page.
+        final cache = <int, List<QuranAyah>>{};
+        final answers = <Map<int, List<QuranAyah>>>[];
+        for (final m in models) {
+          answers.add(teacher && !bands
+              ? await _loadFullAnswers(m, loadSurah, cache)
+              : <int, List<QuranAyah>>{});
+        }
+        return ExamExportContent.fromModels(
+          models,
+          surahName: surahName,
+          teacher: teacher,
+          fullAnswers: answers,
+          trimAyahs: trim,
+          mushafAnswers: bands,
+        );
+      }
+      final fullAnswers = teacher && !bands
+          ? await _loadFullAnswers(exam, loadSurah)
+          : <int, List<QuranAyah>>{};
+      return ExamExportContent.from(
         exam,
         surahName: surahName,
         teacher: teacher,
         fullAnswers: fullAnswers,
         trimAyahs: trim,
+        mushafAnswers: bands,
       );
     }
+
+    var content = await buildContent(bands: mushafAnswers);
     final sheet = await ExamSheetSettings.load();
-    final bytes = format == ExamExportFormat.pdf
-        ? await ExamPdfExporter().build(content, sheet)
-        : ExamDocxExporter().build(content, sheet);
+    Uint8List bytes;
+    if (format != ExamExportFormat.pdf) {
+      bytes = ExamDocxExporter().build(content, sheet);
+    } else {
+      Uint8List? pdf;
+      if (mushafAnswers && renderer != null) {
+        try {
+          pdf = await ExamPdfExporter().build(
+            content,
+            sheet,
+            bands: renderer,
+            surahName: surahName,
+          );
+        } catch (error) {
+          // A page that will not draw must not cost the teacher the whole
+          // sheet: fall back to the text answers.
+          debugPrint('Mushaf answer pages failed, using text answers: $error');
+          mushafAnswers = false;
+        }
+      }
+      if (pdf == null) {
+        content = await buildContent(bands: false);
+        pdf = await ExamPdfExporter().build(content, sheet);
+      }
+      bytes = pdf;
+    }
+    renderer?.dispose();
     final ext = format == ExamExportFormat.pdf ? 'pdf' : 'docx';
     final safeTitle = exam.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
     final modelsPart = models.length > 1 ? '_${models.length}models' : '';
