@@ -79,6 +79,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   bool _bookmarkBusy = false;
   String? _pendingSearchKey;
   int _pendingSearchLen = 1;
+  int? _pendingSearchPage;
   Offset? _swipeStart;
   int? _swipePointer;
 
@@ -234,38 +235,19 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       _refreshWird();
 
       newPage = null;
-      if (_audioSurah != null &&
-          _audioAyah != null &&
-          _atlas?.pageOf(_audioSurah!, _audioAyah!) == target) {
-        _page!.highlight(
-          '$_audioSurah:$_audioAyah',
-          const QvpHighlightStyle(
-            mode: 'band',
-            band: 0xFFFFD76AFF,
-            ms: 160,
-            padX: 0.10,
-            padY: 0.04,
-          ),
-        );
-      }
 
-      final pendingKey = _pendingSearchKey;
-      if (pendingKey != null) {
-        _pendingSearchKey = null;
-        final parts = pendingKey.split(':').map(int.parse).toList();
-        final wordIdx = _searchWordIndexes(parts, _pendingSearchLen);
-        if (wordIdx.isNotEmpty) {
-          _page!.highlight(
-            T.words(wordIdx),
-            const QvpHighlightStyle(
-              mode: 'both',
-              ink: 0x17251DFF,
-              band: 0xFFFFD54FFF,
-              ms: 180,
-            ),
-          );
-        }
-      }
+      // التظليل بيتحط بعد أول فريم للصفحة الجديدة، مش هنا على طول: الباكدج بيبدأ
+      // الباند شفاف وبيوصّل لونه مع ساعة الصفحة، والساعة دي الـ view هو اللي بيحرّكها.
+      // لو حطينا التظليل قبل ما الـ view يتولد مفيش حاجة تحرّك الساعة، فالباند يفضل
+      // شفاف والكلمة تبان من غير لون (وده اللي كان بيحصل في أول انتقال).
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _loading || _page == null || _page!.isDisposed) return;
+        if (_currentPage != target) return;
+        // فيه انتقال لصفحة نتيجة تانية لسه مستني: التلوين يروح معاها.
+        if (_pendingSearchPage != null && _pendingSearchPage != target) return;
+        _applyAudioHighlight(target);
+        _applyPendingSearchHighlight();
+      });
 
       // Persist the reading position locally; failures must not block reading.
       try {
@@ -287,6 +269,15 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
           pendingAudioPage != _currentPage &&
           mounted) {
         _goToPage(pendingAudioPage);
+      }
+
+      // A search result came in while a page was still loading.
+      final pendingSearchPage = _pendingSearchPage;
+      _pendingSearchPage = null;
+      if (pendingSearchPage != null &&
+          pendingSearchPage != _currentPage &&
+          mounted) {
+        _goToPage(pendingSearchPage);
       }
     } catch (error, stack) {
       debugPrint('Failed to load mushaf page $target: $error\n$stack');
@@ -360,6 +351,45 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     return result;
   }
 
+  static const QvpHighlightStyle _searchHighlightStyle = QvpHighlightStyle(
+    mode: 'both',
+    ink: 0x17251DFF,
+    band: 0xFFFFD54FFF,
+    ms: 180,
+  );
+
+  static const QvpHighlightStyle _audioHighlightStyle = QvpHighlightStyle(
+    mode: 'band',
+    band: 0xFFFFD76AFF,
+    ms: 160,
+    padX: 0.10,
+    padY: 0.04,
+  );
+
+  /// يلوّن الكلمات اللي جاية من البحث أو المتشابهات على الصفحة المعروضة.
+  void _applyPendingSearchHighlight() {
+    final qvp = _page;
+    if (qvp == null || qvp.isDisposed) return;
+    final pendingKey = _pendingSearchKey;
+    if (pendingKey == null) return;
+    _pendingSearchKey = null;
+    final parts = pendingKey.split(':').map(int.parse).toList();
+    final wordIdx = _searchWordIndexes(parts, _pendingSearchLen);
+    if (wordIdx.isEmpty) return;
+    qvp.highlight(T.words(wordIdx), _searchHighlightStyle);
+  }
+
+  /// يلوّن آية الصوت لو الصفحة دي هي صفحتها.
+  void _applyAudioHighlight(int page) {
+    final qvp = _page;
+    if (qvp == null || qvp.isDisposed) return;
+    final surah = _audioSurah;
+    final ayah = _audioAyah;
+    if (surah == null || ayah == null) return;
+    if (_atlas?.pageOf(surah, ayah) != page) return;
+    qvp.highlight('$surah:$ayah', _audioHighlightStyle);
+  }
+
   Future<void> _openSearch() async {
     final result = await Navigator.of(context).push<Map<String, dynamic>>(
       MaterialPageRoute(builder: (_) => const MushafSearchScreen()),
@@ -389,30 +419,22 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     _applySearchResult(result);
   }
 
-  /// Opens the page of a result (from search or repeated phrases) and
-  /// highlights the matched words.
+  /// Opens the page of a result (from search, repeated phrases or partial
+  /// mutashabihat) and highlights the matched words.
   void _applySearchResult(Map<String, dynamic> result) {
     final page = result['page'] as int;
     _pendingSearchKey = result['key'] as String;
     _pendingSearchLen = (result['len'] as int?) ?? 1;
-    if (page == _currentPage && _page != null) {
-      final parts = _pendingSearchKey!.split(':').map(int.parse).toList();
-      final idx = _searchWordIndexes(parts, _pendingSearchLen);
-      if (idx.isNotEmpty) {
-        _page!.highlight(
-          T.words(idx),
-          const QvpHighlightStyle(
-            mode: 'both',
-            ink: 0x17251DFF,
-            band: 0xFFFFD54FFF,
-            ms: 180,
-          ),
-        );
-      }
-      _pendingSearchKey = null;
-    } else {
+    _pendingSearchPage = page;
+    if (page == _currentPage && _page != null && !_loading) {
+      // الصفحة معروضة خلاص: التلوين على طول.
+      _pendingSearchPage = null;
+      _applyPendingSearchHighlight();
+    } else if (!_loading) {
+      // صفحة تانية: نروحلها، والتلوين بيحصل بعد ما تترسم.
       _goToPage(page);
     }
+    // لو فيه صفحة لسه بتتحمّل، الهدف بيفضل مستني لحد ما تحميلها يخلص.
   }
 
   static const List<int> _surahAyahCounts = [
@@ -562,16 +584,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       }
     } else if (_page != null) {
       _page!.clearHighlights();
-      _page!.highlight(
-        '$surah:$ayah',
-        const QvpHighlightStyle(
-          mode: 'band',
-          band: 0xFFFFD76AFF,
-          ms: 160,
-          padX: 0.10,
-          padY: 0.04,
-        ),
-      );
+      _page!.highlight('$surah:$ayah', _audioHighlightStyle);
     }
   }
 
