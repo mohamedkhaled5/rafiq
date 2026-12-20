@@ -30,6 +30,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   qvp_flutter:
     path: packages/qvp_flutter
   # The following adds the Cupertino Icons font to your application.
@@ -42,8 +44,6 @@ dependencies:
   sqlite3_flutter_libs: ^0.6.0+eol
   just_audio: ^0.10.6
   audio_service: ^0.18.19
-  cached_network_image: ^4.0.7
-  go_router: ^18.1.4
   connectivity_plus: ^7.3.2
   path_provider: ^2.1.6
   freezed_annotation: ^3.1.0

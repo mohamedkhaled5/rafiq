@@ -33,6 +33,10 @@ class MushafSearchIndex {
   static Future<MushafSearchIndex> _load() async {
     final engine = QvpEngine.open();
     buildingProgress.value = 0;
+    // صور الكلمة ونصوصها بتتكرر كتير بين الصفحات، فبنحتفظ بنسخة واحدة من كل نص
+    // بدل ما كل كلمة يكون ليها كائنها. ٧٧ ألف كلمة وفيها آلاف المكرر.
+    final interned = <String, String>{};
+    String intern(String s) => interned.putIfAbsent(s, () => s);
     try {
       final hits = <MushafSearchHit>[];
       final ayahWords = <String, List<MapEntry<int, String>>>{};
@@ -47,7 +51,7 @@ class MushafSearchIndex {
           final word = (forms['rasm_uthmani'] ?? '').toString();
           final searchWord = (forms['search'] ?? word).toString();
           (ayahWords[key] ??= []).add(MapEntry(parts[2], word));
-          hits.add(MushafSearchHit(page: page, surah: parts[0], ayah: parts[1], word: searchWord, wordNumber: parts[2], text: word, normalizedWord: engine.normalize(searchWord), looseWord: engine.looseKey(searchWord)));
+          hits.add(MushafSearchHit(page: page, surah: parts[0], ayah: parts[1], word: intern(searchWord), wordNumber: parts[2], text: word, normalizedWord: intern(engine.normalize(searchWord)), looseWord: intern(engine.looseKey(searchWord))));
         }
         buildingProgress.value = page / 604;
       }

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qvp_flutter/qvp_flutter.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
+import 'package:rafiq/core/text/arabic_count.dart';
 import 'package:rafiq/features/mutashabihat/data/mutashabihat_finder.dart';
 import 'package:rafiq/features/mutashabihat_export/data/mut_export_options.dart';
 import 'package:rafiq/features/mutashabihat_export/domain/mut_export_content.dart';
@@ -437,7 +438,7 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
                   final g = shownGroups[i];
                   return ExpansionTile(
                     title: Text(g.phrase, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 20, height: 1.8)),
-                    subtitle: Text('تكررت ${g.count} مرة'),
+                    subtitle: Text('تكررت ${timesPhrase(g.count)}'),
                     children: [
                       Align(
                         alignment: AlignmentDirectional.centerStart,

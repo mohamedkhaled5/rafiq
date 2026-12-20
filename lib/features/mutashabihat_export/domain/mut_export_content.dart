@@ -3,6 +3,7 @@
 /// the screen already shows, with a mark per word.
 library;
 
+import 'package:rafiq/core/text/arabic_count.dart';
 import 'package:rafiq/features/mutashabihat/data/mutashabihat_finder.dart';
 import 'package:rafiq/features/similar_ayat/domain/similar_ayat_models.dart';
 
@@ -251,7 +252,8 @@ MutExportDoc buildRepeatedDoc({
     }
     blocks.add(MutExportGroup(
       title: g.phrase,
-      subtitle: 'تكررت ${arDigits(g.count)} مرة • ${arDigits(g.length)} كلمات',
+      subtitle:
+          'تكررت ${timesPhrase(g.count, format: arDigits)} • ${wordsPhrase(g.length, format: arDigits)}',
       ayahs: ayahs,
     ));
   }

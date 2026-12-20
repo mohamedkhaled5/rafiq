@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:rafiq/features/downloads/presentation/current_downloads_screen.dart';
 import 'package:rafiq/features/downloads/presentation/downloads_screen.dart';
 import 'package:rafiq/features/exams/presentation/exams_home_screen.dart';
@@ -14,6 +15,13 @@ class RafiqApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'رفيق',
     debugShowCheckedModeBanner: false,
+    locale: const Locale('ar'),
+    supportedLocales: const [Locale('ar')],
+    localizationsDelegates: const [
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ],
     theme: ThemeData(
       useMaterial3: true,
       colorSchemeSeed: const Color(0xFF28745B),

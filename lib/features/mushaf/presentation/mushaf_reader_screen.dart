@@ -10,9 +10,6 @@ import 'package:rafiq/features/search/presentation/mushaf_search_screen.dart';
 import 'package:rafiq/features/mutashabihat/presentation/mutashabihat_screen.dart';
 import 'package:rafiq/features/similar_ayat/presentation/similar_ayat_screen.dart';
 import 'package:rafiq/features/sources/presentation/sources_screen.dart';
-import 'package:rafiq/features/share_ayah/presentation/share_ayah_sheet.dart';
-import 'package:rafiq/features/word_meanings/data/word_meanings_repository.dart';
-import 'package:rafiq/features/quran_tools/presentation/quran_tools_dialog.dart';
 import 'package:rafiq/features/audio/presentation/quran_mini_player.dart';
 import 'package:rafiq/features/mushaf/presentation/ayah_card_sheet.dart';
 
@@ -23,8 +20,6 @@ import 'package:rafiq/features/wird/presentation/wird_mark.dart';
 import 'package:rafiq/features/mushaf/domain/page_navigation.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
 import 'package:rafiq/features/downloads/presentation/download_progress.dart';
-import 'package:rafiq/features/quran/data/offline_quran_data.dart';
-import 'package:rafiq/features/quran/domain/repositories/quran_repository.dart';
 
 class MushafReaderScreen extends ConsumerStatefulWidget {
   const MushafReaderScreen({
@@ -68,14 +63,8 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
 
   bool _loading = true;
   String? _error;
-  String? _selectedText;
-  Future<WordMeanings>? _meaningsFuture;
   QvpWordInfo? _selectedWord;
-  String? _selectedKey;
   bool _wirdHere = false;
-  int? _selSurah;
-  int? _selAyah;
-  Map<int, String> _surahNames = const {};
   bool _bookmarkBusy = false;
   String? _pendingSearchKey;
   int _pendingSearchLen = 1;
@@ -90,20 +79,6 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     _initialize();
     WirdHooks.init();
     WirdStore.changes.addListener(_refreshWird);
-    OfflineQuranData.load()
-        .then((d) {
-          if (mounted) {
-            setState(
-              () => _surahNames = {for (final s in d.surahs) s.number: s.name},
-            );
-          }
-        })
-        .catchError((_) {});
-  }
-
-  String _surahLabel(int n) {
-    final name = _surahNames[n];
-    return name == null ? '$n' : '$n ($name)';
   }
 
   Future<void> _initialize() async {
@@ -181,10 +156,6 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       _loading = true;
       _error = null;
       _selectedWord = null;
-      _selectedText = null;
-      _selectedKey = null;
-      _selSurah = null;
-      _selAyah = null;
     });
 
     QvpPage? newPage;
@@ -292,45 +263,6 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       }
     }
   }
-
-  void _selectWord(QvpWordInfo word) {
-    setState(() {
-      _selectedWord = word;
-      _meaningsFuture = WordMeaningsRepository.lookup(
-        word.surah,
-        word.ayah,
-        int.tryParse('${word.word}') ?? 0,
-      );
-      _selectedText = word.text;
-      _selSurah = word.surah;
-      _selAyah = word.ayah;
-      _selectedKey =
-          'السورة ${_surahLabel(word.surah)} • الآية ${word.ayah} • الكلمة ${word.word}';
-    });
-    _audioPlayerKey.currentState?.selectAyahIfIdle(
-      _globalAyahFromKey(word.surah, word.ayah),
-    );
-    _showSelectionDialog();
-    debugPrint('Selected Quran word: ${word.wordKey} | ${word.text}');
-  }
-
-  void _selectDecoration(QvpDecorationInfo decoration) {
-    if (decoration.surah <= 0 || decoration.ayah <= 0) return;
-
-    setState(() {
-      _selectedWord = null;
-      _selectedText = null;
-      _selSurah = decoration.surah;
-      _selAyah = decoration.ayah;
-      _selectedKey =
-          'السورة ${_surahLabel(decoration.surah)} • الآية ${decoration.ayah}';
-    });
-    _audioPlayerKey.currentState?.selectAyahIfIdle(
-      _globalAyahFromKey(decoration.surah, decoration.ayah),
-    );
-    _showSelectionDialog();
-  }
-
   void _goToPage(int page) {
     if (page < 1 || page > MushafPageNavigation.totalPages) return;
     if (page == _currentPage || _loading) return;
@@ -1383,294 +1315,6 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       ],
     );
   }
-
-  Future<void> _showTafsir() async {
-    final surah = _selSurah;
-    final ayah = _selAyah;
-    if (surah == null || ayah == null) return;
-    final global = _globalAyahFromKey(surah, ayah);
-    final dm = DownloadManager.instance;
-    await dm.refreshTafsir();
-    if (!mounted) return;
-    // Downloaded editions first; every edition loads on its own.
-    final list = [...DownloadManager.tafsirs]
-      ..sort((x, y) {
-        final dx = dm.tafsirBytes.containsKey(x.id) ? 0 : 1;
-        final dy = dm.tafsirBytes.containsKey(y.id) ? 0 : 1;
-        return dx.compareTo(dy);
-      });
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.7,
-        maxChildSize: 0.95,
-        builder: (ctx, controller) => ListView(
-          controller: controller,
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(
-              'تفسير ${_surahLabel(surah)} - الآية $ayah',
-              textDirection: TextDirection.rtl,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            for (final t in list)
-              _TafsirTile(
-                key: ValueKey(t.id),
-                info: t,
-                global: global,
-                repo: ref.read(quranRepositoryProvider),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// معنى الكلمة تحتها: السراج، وإلا التبيان، وإلا تذكرة الأريب، وإلا كلمات
-  /// القرآن، وإلا رسالة إن مفيش معنى في مصادرنا.
-  Widget _buildWordMeaning() {
-    final small = Theme.of(context).textTheme.bodySmall;
-    return FutureBuilder<WordMeanings>(
-      future: _meaningsFuture,
-      builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(vertical: 6),
-            child: SizedBox(
-              height: 2,
-              width: 80,
-              child: LinearProgressIndicator(),
-            ),
-          );
-        }
-        if (snap.hasError || snap.data == null) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Text('تعذر تحميل معنى الكلمة.', style: small),
-          );
-        }
-        final meanings = snap.data!;
-        final first = meanings.firstBook;
-        if (first == null) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Text(
-              'مفيش معنى للكلمة دي في مصادرنا.',
-              textDirection: TextDirection.rtl,
-              style: small,
-            ),
-          );
-        }
-        final shown = meanings.forBook(first);
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Column(
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 110),
-                child: SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      for (final e in shown)
-                        Text(
-                          e.isPhrase ? '${e.phrase}: ${e.meaning}' : e.meaning,
-                          textAlign: TextAlign.center,
-                          textDirection: TextDirection.rtl,
-                          style: const TextStyle(fontSize: 18, height: 1.6),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              Text('من: ${meanings.bookNames[first][0]}', style: small),
-              TextButton.icon(
-                onPressed: () => _showAllMeanings(meanings),
-                icon: const Icon(Icons.library_books_outlined),
-                label: Text(
-                  meanings.booksWithMeaning > 1
-                      ? 'كل المعاني (${meanings.booksWithMeaning} كتب)'
-                      : 'المعنى في كل الكتب',
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  void _showAllMeanings(WordMeanings meanings) {
-    final word = _selectedText ?? '';
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.6,
-        maxChildSize: 0.95,
-        builder: (ctx, controller) => ListView(
-          controller: controller,
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(
-              'معاني: $word',
-              textDirection: TextDirection.rtl,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-            for (var b = 0; b < meanings.bookNames.length; b++) ...[
-              const Divider(height: 24),
-              Text(
-                meanings.bookNames[b][0],
-                textDirection: TextDirection.rtl,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              Text(
-                meanings.bookNames[b][1],
-                textDirection: TextDirection.rtl,
-                style: Theme.of(ctx).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 4),
-              if (meanings.forBook(b).isEmpty)
-                Text(
-                  'مفيش معنى للكلمة دي في الكتاب ده.',
-                  textDirection: TextDirection.rtl,
-                  style: Theme.of(ctx).textTheme.bodySmall,
-                )
-              else
-                for (final e in meanings.forBook(b))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(
-                      e.isPhrase ? '${e.phrase}: ${e.meaning}' : e.meaning,
-                      textDirection: TextDirection.rtl,
-                      style: const TextStyle(fontSize: 18, height: 1.7),
-                    ),
-                  ),
-            ],
-            const Divider(height: 24),
-            Text(
-              'المصدر: الموسوعة القرآنية quranpedia.net (إصدار 2026-11-21).',
-              textDirection: TextDirection.rtl,
-              style: Theme.of(ctx).textTheme.bodySmall,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// نافذة في نص الشاشة بتظهر لما تدوس على كلمة أو آية.
-  /// مش بتغير حجم صفحة المصحف.
-  void _showSelectionDialog() {
-    if (_selectedText == null && _selectedKey == null) return;
-    showDialog<void>(
-      context: context,
-      builder: (dctx) {
-        final surah = _selSurah;
-        final ayah = _selAyah;
-        final hasAyah = surah != null && ayah != null;
-        return Dialog(
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 24,
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_selectedText != null)
-                    Text(
-                      _selectedText!,
-                      textAlign: TextAlign.center,
-                      textDirection: TextDirection.rtl,
-                      style: const TextStyle(
-                        fontSize: 25,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  if (_selectedKey != null)
-                    Text(
-                      _selectedKey!,
-                      textAlign: TextAlign.center,
-                      textDirection: TextDirection.rtl,
-                    ),
-                  if (_selectedText != null && _meaningsFuture != null)
-                    _buildWordMeaning(),
-                  const SizedBox(height: 8),
-                  if (_selectedWord != null && hasAyah)
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        final w = _selectedWord!;
-                        Navigator.of(dctx).pop();
-                        showQuranToolsDialog(
-                          context,
-                          sura: w.surah,
-                          ayah: w.ayah,
-                          word: int.tryParse('${w.word}') ?? 0,
-                          wordText: w.text,
-                        );
-                      },
-                      icon: const Icon(Icons.rule_outlined),
-                      label: const Text('إعراب وتجويد وقراءات'),
-                    ),
-                  if (_wirdHere && hasAyah)
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.of(dctx).pop();
-                        WirdMark.untilAyah(
-                          context,
-                          _globalAyahFromKey(surah, ayah),
-                        );
-                      },
-                      icon: const Icon(Icons.done_all),
-                      label: const Text('تمت القراءة حتى هنا'),
-                    ),
-                  if (hasAyah)
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.of(dctx).pop();
-                        showShareAyahSheet(
-                          context,
-                          _globalAyahFromKey(surah, ayah),
-                        );
-                      },
-                      icon: const Icon(Icons.share_outlined),
-                      label: const Text('مشاركة الآية'),
-                    ),
-                  if (hasAyah)
-                    FilledButton.icon(
-                      onPressed: () {
-                        Navigator.of(dctx).pop();
-                        _showTafsir();
-                      },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Theme.of(context).colorScheme.tertiary,
-                        foregroundColor: Theme.of(context)
-                            .colorScheme
-                            .onTertiary,
-                      ),
-                      icon: const Icon(Icons.menu_book_outlined),
-                      label: const Text('تفسير الآية كاملة'),
-                    ),
-                  TextButton(
-                    onPressed: () => Navigator.of(dctx).pop(),
-                    child: const Text('إغلاق'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   /// الأزرار بتظهر بس في صفحات الورد اللي لسه ما اتسجلتش.
   Future<void> _refreshWird() async {
     try {
@@ -1740,98 +1384,3 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     );
   }
 }
-
-/// One tafsir edition in the sheet: reads the downloaded file at once; when not
-/// downloaded it loads this ayah live and shows it as soon as it arrives.
-class _TafsirTile extends StatefulWidget {
-  const _TafsirTile({
-    super.key,
-    required this.info,
-    required this.global,
-    required this.repo,
-  });
-  final TafsirInfo info;
-  final int global;
-  final QuranRepository repo;
-
-  @override
-  State<_TafsirTile> createState() => _TafsirTileState();
-}
-
-class _TafsirTileState extends State<_TafsirTile> {
-  String? _text;
-  String? _error;
-  bool _offline = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final local = await DownloadManager.instance.localTafsirText(
-      widget.info.id,
-      widget.global,
-    );
-    if (local != null) {
-      if (mounted) {
-        setState(() {
-          _text = local;
-          _offline = true;
-        });
-      }
-      return;
-    }
-    try {
-      final a = await widget.repo.getAyah(
-        widget.global,
-        edition: widget.info.id,
-      );
-      if (mounted) setState(() => _text = a.text);
-    } catch (_) {
-      if (mounted) {
-        setState(() => _error = 'تعذر تحميل هذا التفسير (تأكد من الإنترنت).');
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final title = Text(
-      widget.info.name + (_offline ? '  (محمّل)' : ''),
-      textDirection: TextDirection.rtl,
-    );
-    if (_text == null) {
-      return ListTile(
-        title: title,
-        subtitle: _error == null
-            ? null
-            : Text(_error!, textDirection: TextDirection.rtl),
-        trailing: _error == null
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.error_outline),
-      );
-    }
-    return ExpansionTile(
-      key: ValueKey('${widget.info.id}-open'),
-      initiallyExpanded: true,
-      title: title,
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(8),
-          child: SelectableText(
-            _text!,
-            textDirection: TextDirection.rtl,
-            style: const TextStyle(fontSize: 18, height: 1.8),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
