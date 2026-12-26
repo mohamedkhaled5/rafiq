@@ -49,6 +49,50 @@ class _IndexScreenState extends State<IndexScreen> {
     );
   }
 
+  Widget _tile(
+    List<int> data,
+    int i, {
+    required String title,
+    bool bold = true,
+    bool showText = false,
+    Color? color,
+  }) {
+    return ListTile(
+      tileColor: color,
+      leading: CircleAvatar(
+        child: Text('${i + 1}', style: const TextStyle(fontSize: 13)),
+      ),
+      title: Text(
+        title,
+        style: TextStyle(
+          fontSize: 17,
+          fontWeight: bold ? FontWeight.w600 : FontWeight.normal,
+        ),
+      ),
+      subtitle: showText
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_texts[data[i * 3] * 1000 + data[i * 3 + 1]] != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Text(
+                      _texts[data[i * 3] * 1000 + data[i * 3 + 1]]!,
+                      textDirection: TextDirection.rtl,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 16, height: 1.5),
+                    ),
+                  ),
+                Text(_where(data, i)),
+              ],
+            )
+          : Text(_where(data, i)),
+      trailing: const Icon(Icons.chevron_left),
+      onTap: () => _open(data, i),
+    );
+  }
+
   Widget _list(
     List<int> data,
     String Function(int) title, {
@@ -60,45 +104,105 @@ class _IndexScreenState extends State<IndexScreen> {
       itemCount: count,
       separatorBuilder: (_, _) =>
           const Divider(height: 1, indent: 16, endIndent: 16),
-      itemBuilder: (context, i) => ListTile(
-        leading: CircleAvatar(
-          child: Text('${i + 1}', style: const TextStyle(fontSize: 13)),
-        ),
-        title: Text(
-          title(i),
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: (bold?.call(i) ?? true)
-                ? FontWeight.w600
-                : FontWeight.normal,
-          ),
-        ),
-        subtitle: showText
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (_texts[data[i * 3] * 1000 + data[i * 3 + 1]] != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Text(
-                        _texts[data[i * 3] * 1000 + data[i * 3 + 1]]!,
-                        textDirection: TextDirection.rtl,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 16, height: 1.5),
-                      ),
-                    ),
-                  Text(_where(data, i)),
-                ],
-              )
-            : Text(_where(data, i)),
-        trailing: const Icon(Icons.chevron_left),
-        onTap: () => _open(data, i),
+      itemBuilder: (context, i) => _tile(
+        data,
+        i,
+        title: title(i),
+        bold: bold?.call(i) ?? true,
+        showText: showText,
       ),
     );
   }
 
   static const _quarterNames = ['', 'ربع ', 'نصف ', 'ثلاثة أرباع '];
+
+  /// أسماء الأجزاء بالترتيب، من الجزء الأول للجزء الثلاثين.
+  static const List<String> _juzNames = [
+    'الأول',
+    'الثاني',
+    'الثالث',
+    'الرابع',
+    'الخامس',
+    'السادس',
+    'السابع',
+    'الثامن',
+    'التاسع',
+    'العاشر',
+    'الحادي عشر',
+    'الثاني عشر',
+    'الثالث عشر',
+    'الرابع عشر',
+    'الخامس عشر',
+    'السادس عشر',
+    'السابع عشر',
+    'الثامن عشر',
+    'التاسع عشر',
+    'العشرون',
+    'الحادي والعشرون',
+    'الثاني والعشرون',
+    'الثالث والعشرون',
+    'الرابع والعشرون',
+    'الخامس والعشرون',
+    'السادس والعشرون',
+    'السابع والعشرون',
+    'الثامن والعشرون',
+    'التاسع والعشرون',
+    'الثلاثون',
+  ];
+
+  static const int _quartersPerHizb = 4;
+  static const int _hizbsPerJuz = 2;
+
+  /// تبويب الأحزاب: كل جزئين (٨ أرباع) تحت عنوان جزئهم، والعنوان بيثبت في
+  /// أعلى الشاشة لحد ما عنوان الجزء اللي بعده ياخد مكانه. صف الحزب نفسه
+  /// (اللي من غير ربع أو نصف أو ثلاثة أرباع) خلفيته خضراء فاتحة.
+  Widget _hizbList(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final hizbColor = colors.primary.withValues(alpha: 0.15);
+    final count = hizbQuarterStarts.length ~/ 3;
+    const perJuz = _hizbsPerJuz * _quartersPerHizb;
+    final juzCount = (count + perJuz - 1) ~/ perJuz;
+    return CustomScrollView(
+      slivers: [
+        for (var j = 0; j < juzCount; j++)
+          // كل جزء مجموعة لوحده، فالعنوان بيثبت جوّه مجموعته بس، وأول ما
+          // تيجي مجموعة الجزء اللي بعده بتزقّه لفوق وتاخد مكانه.
+          SliverMainAxisGroup(
+            slivers: [
+              SliverPersistentHeader(
+                pinned: true,
+                delegate: _JuzHeaderDelegate(
+                  label: 'الجزء ${_juzNames[j]}',
+                  background: colors.surface,
+                  foreground: colors.primary,
+                  dividerColor: colors.outlineVariant,
+                ),
+              ),
+              SliverList.separated(
+                itemCount: count - j * perJuz < perJuz
+                    ? count - j * perJuz
+                    : perJuz,
+                itemBuilder: (context, k) {
+                  final i = j * perJuz + k;
+                  final quarter = i % _quartersPerHizb;
+                  final hizb = i ~/ _quartersPerHizb + 1;
+                  return _tile(
+                    hizbQuarterStarts,
+                    i,
+                    title: '${_quarterNames[quarter]}الحزب $hizb',
+                    bold: quarter == 0,
+                    showText: true,
+                    color: quarter == 0 ? hizbColor : null,
+                  );
+                },
+                separatorBuilder: (_, _) =>
+                    const Divider(height: 1, indent: 16, endIndent: 16),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -124,16 +228,66 @@ class _IndexScreenState extends State<IndexScreen> {
           children: [
             const SurahsScreen(embedded: true),
             _list(juzStarts, (i) => 'الجزء ${i + 1}', showText: true),
-            _list(
-              hizbQuarterStarts,
-              (i) => '${_quarterNames[i % 4]}الحزب ${i ~/ 4 + 1}',
-              bold: (i) => i % 4 == 0,
-              showText: true,
-            ),
+            _hizbList(context),
             _list(manzilStarts, (i) => 'المنزل ${i + 1}'),
           ],
         ),
       ),
     );
   }
+}
+
+/// عنوان الجزء اللي بيثبت في أعلى تبويب الأحزاب لحد ما اللي بعده يزقّه.
+class _JuzHeaderDelegate extends SliverPersistentHeaderDelegate {
+  const _JuzHeaderDelegate({
+    required this.label,
+    required this.background,
+    required this.foreground,
+    required this.dividerColor,
+  });
+
+  final String label;
+  final Color background;
+  final Color foreground;
+  final Color dividerColor;
+
+  static const double _height = 38;
+
+  @override
+  double get minExtent => _height;
+
+  @override
+  double get maxExtent => _height;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Container(
+      height: _height,
+      alignment: AlignmentDirectional.centerStart,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: background,
+        border: Border(bottom: BorderSide(color: dividerColor)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          color: foreground,
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(_JuzHeaderDelegate oldDelegate) =>
+      oldDelegate.label != label ||
+      oldDelegate.background != background ||
+      oldDelegate.foreground != foreground ||
+      oldDelegate.dividerColor != dividerColor;
 }
