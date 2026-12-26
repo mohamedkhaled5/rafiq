@@ -2,6 +2,8 @@ import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rafiq/core/providers/core_providers.dart';
+import 'package:rafiq/core/text/arabic_count.dart';
+import 'package:rafiq/features/mutashabihat_export/domain/mut_export_content.dart' show arDigits;
 import 'package:rafiq/features/search/data/mushaf_search_index.dart';
 import 'package:rafiq/features/downloads/presentation/download_progress.dart';
 import 'package:rafiq/features/text_search/presentation/text_search_screen.dart';
@@ -16,6 +18,7 @@ class _MushafSearchScreenState extends ConsumerState<MushafSearchScreen> {
   final _controller = TextEditingController();
   Future<MushafSearchIndex>? _index;
   List<MushafSearchHit> _results = const [];
+  MushafSearchStats? _stats;
   bool _busy = false;
   String? _error;
 
@@ -27,11 +30,16 @@ class _MushafSearchScreenState extends ConsumerState<MushafSearchScreen> {
   Future<void> _search() async {
     final query = _controller.text.trim();
     if (query.isEmpty) return;
-    setState(() { _busy = true; _error = null; });
+    setState(() { _busy = true; _error = null; _stats = null; _results = const []; });
     try {
       final index = await (_index ??= MushafSearchIndex.load());
-      final results = index.search(query);
-      if (mounted) setState(() => _results = results);
+      final result = index.searchWithStats(query);
+      if (mounted) {
+        setState(() {
+          _results = result.hits;
+          _stats = result.stats;
+        });
+      }
     } catch (e) { if (mounted) setState(() => _error = 'تعذر تحميل فهرس البحث: $e'); }
     finally { if (mounted) setState(() => _busy = false); }
   }
@@ -75,6 +83,11 @@ title: const Text('البحث في المصحف')),
         Expanded(child: TextField(controller: _controller, textDirection: TextDirection.rtl, textInputAction: TextInputAction.search, onSubmitted: (_) => _search(), decoration: const InputDecoration(hintText: 'اكتب كلمة من القرآن', prefixIcon: Icon(Icons.search), border: OutlineInputBorder()))),
         const SizedBox(width: 8), FilledButton(onPressed: _busy ? null : _search, child: const Text('بحث')),
       ])),
+      if (_stats != null && _stats!.totalMatches > 0)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: _StatsBar(stats: _stats!, shown: _results.length),
+        ),
       if (_busy)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
@@ -107,3 +120,33 @@ title: const Text('البحث في المصحف')),
   );
 }
 
+/// سطر الإحصاء اللي تحت خانة البحث: كل النتائج بالتكرار، والآيات والسور من غير تكرار.
+class _StatsBar extends StatelessWidget {
+  const _StatsBar({required this.stats, required this.shown});
+
+  final MushafSearchStats stats;
+
+  /// عدد الصفوف المعروضة في القائمة (بنسيب البحث عند حد أقصى).
+  final int shown;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final parts = <String>[
+      resultsPhrase(stats.totalMatches, format: arDigits),
+      ayahsPhrase(stats.ayahs, format: arDigits),
+      surahsPhrase(stats.surahs, format: arDigits),
+      if (shown < stats.ayahs) 'بنعرض أول ${ayahsPhrase(shown, format: arDigits)}',
+    ];
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
+      child: Text(
+        parts.join(' • '),
+        textDirection: TextDirection.rtl,
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+}

@@ -24,3 +24,30 @@ String wordsPhrase(int n, {String Function(int)? format}) {
   if (n >= 3 && n <= 10) return '${f(n)} كلمات';
   return '${f(n)} كلمة';
 }
+
+/// «نتيجة واحدة» / «نتيجتين» / «٥ نتائج» / «١١ نتيجة».
+String resultsPhrase(int n, {String Function(int)? format}) {
+  final f = format ?? _plain;
+  if (n == 1) return 'نتيجة واحدة';
+  if (n == 2) return 'نتيجتين';
+  if (n >= 3 && n <= 10) return '${f(n)} نتائج';
+  return '${f(n)} نتيجة';
+}
+
+/// «آية واحدة» / «آيتين» / «٥ آيات» / «١١ آية».
+String ayahsPhrase(int n, {String Function(int)? format}) {
+  final f = format ?? _plain;
+  if (n == 1) return 'آية واحدة';
+  if (n == 2) return 'آيتين';
+  if (n >= 3 && n <= 10) return '${f(n)} آيات';
+  return '${f(n)} آية';
+}
+
+/// «سورة واحدة» / «سورتين» / «٥ سور» / «١١ سورة».
+String surahsPhrase(int n, {String Function(int)? format}) {
+  final f = format ?? _plain;
+  if (n == 1) return 'سورة واحدة';
+  if (n == 2) return 'سورتين';
+  if (n >= 3 && n <= 10) return '${f(n)} سور';
+  return '${f(n)} سورة';
+}

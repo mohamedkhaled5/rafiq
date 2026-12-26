@@ -15,6 +15,33 @@ class MushafSearchHit {
   String get key => '$surah:$ayah:$wordNumber';
 }
 
+/// إحصاء البحث: كل المواضع المطابقة، والآيات والسور اللي فيها نتيجة.
+class MushafSearchStats {
+  const MushafSearchStats({required this.totalMatches, required this.ayahs, required this.surahs});
+
+  /// كل المواضع المطابقة بالتكرار: لو الكلمة اتكررت مرتين في آية واحدة بتتحسب مرتين.
+  final int totalMatches;
+
+  /// عدد الآيات المختلفة اللي فيها نتيجة، من غير تكرار.
+  final int ayahs;
+
+  /// عدد السور المختلفة اللي فيها نتائج، من غير تكرار.
+  final int surahs;
+}
+
+/// نتيجة البحث: صف واحد لكل آية (زي ما الشاشة بتعرض) ومعاها الإحصاء الكامل.
+class MushafSearchResult {
+  const MushafSearchResult({required this.hits, required this.stats});
+
+  static const empty = MushafSearchResult(
+    hits: <MushafSearchHit>[],
+    stats: MushafSearchStats(totalMatches: 0, ayahs: 0, surahs: 0),
+  );
+
+  final List<MushafSearchHit> hits;
+  final MushafSearchStats stats;
+}
+
 class MushafSearchIndex {
   MushafSearchIndex._(this._hits);
   final List<MushafSearchHit> _hits;
@@ -67,8 +94,30 @@ class MushafSearchIndex {
     }
   }
 
-  List<MushafSearchHit> _searchPhrase(List<String> tokens, {required bool loose, required int limit}) {
-    final results = <MushafSearchHit>[];
+  MushafSearchResult _searchSingle(String token, {required bool loose, required int limit}) {
+    final hits = <MushafSearchHit>[];
+    final ayahKeys = <int>{};
+    final surahNumbers = <int>{};
+    var total = 0;
+    for (final hit in _hits) {
+      final word = loose ? hit.looseWord : hit.normalizedWord;
+      if (!word.contains(token)) continue;
+      total++;
+      if (!ayahKeys.add(hit.surah * 1000 + hit.ayah)) continue;
+      surahNumbers.add(hit.surah);
+      if (hits.length >= limit) continue;
+      hits.add(loose
+          ? MushafSearchHit(page: hit.page, surah: hit.surah, ayah: hit.ayah, word: hit.word, wordNumber: hit.wordNumber, text: hit.text, isLooseMatch: true, normalizedWord: hit.normalizedWord, looseWord: hit.looseWord)
+          : hit);
+    }
+    return MushafSearchResult(hits: hits, stats: MushafSearchStats(totalMatches: total, ayahs: ayahKeys.length, surahs: surahNumbers.length));
+  }
+
+  MushafSearchResult _searchPhrase(List<String> tokens, {required bool loose, required int limit}) {
+    final hits = <MushafSearchHit>[];
+    final ayahKeys = <int>{};
+    final surahNumbers = <int>{};
+    var total = 0;
     var start = 0;
     while (start < _hits.length) {
       // _hits are in Mushaf order, so the words of one ayah are next to each other.
@@ -86,19 +135,21 @@ class MushafSearchIndex {
             break;
           }
         }
-        if (ok) {
-          final h = _hits[i];
-          results.add(MushafSearchHit(page: h.page, surah: h.surah, ayah: h.ayah, word: h.word, wordNumber: h.wordNumber, text: h.text, isLooseMatch: loose, normalizedWord: h.normalizedWord, looseWord: h.looseWord, matchLength: tokens.length));
-          break;
-        }
+        if (!ok) continue;
+        total++;
+        if (!ayahKeys.add(first.surah * 1000 + first.ayah)) continue;
+        surahNumbers.add(first.surah);
+        if (hits.length >= limit) continue;
+        final h = _hits[i];
+        hits.add(MushafSearchHit(page: h.page, surah: h.surah, ayah: h.ayah, word: h.word, wordNumber: h.wordNumber, text: h.text, isLooseMatch: loose, normalizedWord: h.normalizedWord, looseWord: h.looseWord, matchLength: tokens.length));
       }
-      if (results.length >= limit) break;
       start = end;
     }
-    return results;
+    return MushafSearchResult(hits: hits, stats: MushafSearchStats(totalMatches: total, ayahs: ayahKeys.length, surahs: surahNumbers.length));
   }
 
-  List<MushafSearchHit> search(String query, {int limit = 10000}) {
+  /// بحث بيرجّع صف واحد لكل آية ومعاه إحصاء كامل لكل المواضع والآيات والسور.
+  MushafSearchResult searchWithStats(String query, {int limit = 10000}) {
     final engine = QvpEngine.open();
     try {
       // Several words: find them one after the other inside the same ayah.
@@ -107,39 +158,25 @@ class MushafSearchIndex {
         final strictTokens = words.map(engine.normalize).toList();
         if (strictTokens.every((t) => t.isNotEmpty)) {
           final strict = _searchPhrase(strictTokens, loose: false, limit: limit);
-          if (strict.isNotEmpty) return strict;
+          if (strict.stats.totalMatches > 0) return strict;
         }
         final looseTokens = words.map(engine.looseKey).toList();
         if (looseTokens.every((t) => t.isNotEmpty)) {
           return _searchPhrase(looseTokens, loose: true, limit: limit);
         }
-        return const [];
+        return MushafSearchResult.empty;
       }
       final normalizedQuery = engine.normalize(query);
-      if (normalizedQuery.isEmpty) return const [];
-      final strict = <String, MushafSearchHit>{};
-      for (final hit in _hits) {
-        if (hit.normalizedWord.contains(normalizedQuery)) {
-          strict.putIfAbsent('${hit.surah}:${hit.ayah}', () => hit);
-          if (strict.length >= limit) break;
-        }
-      }
-      if (strict.isNotEmpty) return strict.values.toList(growable: false);
+      if (normalizedQuery.isEmpty) return MushafSearchResult.empty;
+      final strict = _searchSingle(normalizedQuery, loose: false, limit: limit);
+      if (strict.stats.totalMatches > 0) return strict;
       final looseQuery = engine.looseKey(query);
-      if (looseQuery.isEmpty) return const [];
-      final loose = <String, MushafSearchHit>{};
-      for (final hit in _hits) {
-        if (hit.looseWord.contains(looseQuery)) {
-          final key = '${hit.surah}:${hit.ayah}';
-          loose.putIfAbsent(key, () => MushafSearchHit(page: hit.page, surah: hit.surah, ayah: hit.ayah, word: hit.word, wordNumber: hit.wordNumber, text: hit.text, isLooseMatch: true, normalizedWord: hit.normalizedWord, looseWord: hit.looseWord));
-          if (loose.length >= limit) break;
-        }
-      }
-      return loose.values.toList(growable: false);
+      if (looseQuery.isEmpty) return MushafSearchResult.empty;
+      return _searchSingle(looseQuery, loose: true, limit: limit);
     } finally {
       engine.dispose();
     }
   }
 
+  List<MushafSearchHit> search(String query, {int limit = 10000}) => searchWithStats(query, limit: limit).hits;
 }
-
