@@ -25,11 +25,15 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   @override
   void initState() {
     super.initState();
-    _dm.init();
-    _dm.refreshTafsir();
-    _openReciter(_reciter);
-    _dm.refreshSurahFiles(_sReciter);
-    _dm.computeSurahFileSizes(_sReciter);
+    // Size checks notify listeners synchronously, so start after the first frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _dm.init();
+      _dm.refreshTafsir();
+      _openReciter(_reciter);
+      _dm.refreshSurahFiles(_sReciter);
+      _dm.computeSurahFileSizes(_sReciter);
+    });
     OfflineQuranData.load().then((d) {
       final names = {for (final s in d.surahs) s.number: s.name};
       // المدير بيستخدم الأسماء دي في سطور التحميلات (سورة البقرة مش سورة 2).
