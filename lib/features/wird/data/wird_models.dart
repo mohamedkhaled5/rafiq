@@ -90,6 +90,15 @@ class WirdPlan {
     List<WirdReminder>? reminders,
     this.cursor = 0,
     this.cursorDay,
+    this.colorIndex = 4,
+    this.scopeUnit = '',
+    this.scopeFrom = 0,
+    this.scopeTo = 0,
+    this.scopeStartPage = 0,
+    this.scopeEndPage = 0,
+    this.durationDays,
+    this.startedOn,
+    this.finishedOn,
     Map<String, Set<int>>? log,
     Set<int>? khatmaRead,
     Map<String, int>? targets,
@@ -142,6 +151,35 @@ class WirdPlan {
 
   String createdOn;
 
+  // ---------- الختمة ----------
+  // لون العلامة المرجعية المرتبطة بالختمة (0..4).
+  int colorIndex;
+
+  /// نطاق الختمة زي ما اختاره المستخدم: 'juz' أو 'pages' أو 'surah'.
+  /// فاضي = خطة قديمة من غير نطاق (بيتحسب بالكتل زي الأول).
+  String scopeUnit;
+  int scopeFrom;
+  int scopeTo;
+
+  /// نفس النطاق بالصفحات — ده اللي كل الحسابات بتشتغل عليه.
+  int scopeStartPage;
+  int scopeEndPage;
+
+  /// مدة الختمة بالأيام (اختيارية: ممكن تكون محسوبة من الورد اليومي).
+  int? durationDays;
+
+  /// أول يوم في الختمة (yyyy-mm-dd).
+  String? startedOn;
+
+  /// يوم ما خلصت الختمة (yyyy-mm-dd)، أو null.
+  String? finishedOn;
+
+  /// الختمة ليها نطاق صفحات محدد.
+  bool get hasScope => scopeStartPage > 0 && scopeEndPage >= scopeStartPage;
+
+  /// الختمة اتختمت فعلًا.
+  bool get isFinished => finishedOn != null;
+
   bool get isRange => unit == WirdUnit.range;
   bool get isKhatma => kind == WirdKind.khatma;
   String get unitWord => isRange ? 'آية' : 'صفحة';
@@ -175,6 +213,15 @@ class WirdPlan {
     'khatmaRead': khatmaRead.toList()..sort(),
     'targets': targets,
     'createdOn': createdOn,
+    'colorIndex': colorIndex,
+    'scopeUnit': scopeUnit,
+    'scopeFrom': scopeFrom,
+    'scopeTo': scopeTo,
+    'scopeStartPage': scopeStartPage,
+    'scopeEndPage': scopeEndPage,
+    'durationDays': durationDays,
+    'startedOn': startedOn,
+    'finishedOn': finishedOn,
   };
 
   factory WirdPlan.fromJson(Map<String, dynamic> j) {
@@ -214,6 +261,15 @@ class WirdPlan {
       khatmaRead: {for (final p in (j['khatmaRead'] as List? ?? const [])) p as int},
       targets: targets,
       createdOn: (j['createdOn'] as String?) ?? '2000-01-01',
+      colorIndex: (j['colorIndex'] as int?) ?? 4,
+      scopeUnit: (j['scopeUnit'] as String?) ?? '',
+      scopeFrom: (j['scopeFrom'] as int?) ?? 0,
+      scopeTo: (j['scopeTo'] as int?) ?? 0,
+      scopeStartPage: (j['scopeStartPage'] as int?) ?? 0,
+      scopeEndPage: (j['scopeEndPage'] as int?) ?? 0,
+      durationDays: j['durationDays'] as int?,
+      startedOn: j['startedOn'] as String?,
+      finishedOn: j['finishedOn'] as String?,
     );
   }
 }

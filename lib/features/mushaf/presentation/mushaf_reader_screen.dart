@@ -16,6 +16,7 @@ import 'package:rafiq/features/mushaf/presentation/ayah_card_sheet.dart';
 import 'package:rafiq/features/mushaf/data/last_read_store.dart';
 import 'package:rafiq/features/wird/data/wird_hooks.dart';
 import 'package:rafiq/features/wird/data/wird_store.dart';
+import 'package:rafiq/features/wird/presentation/khatma_sheet.dart';
 import 'package:rafiq/features/wird/presentation/wird_mark.dart';
 import 'package:rafiq/features/mushaf/domain/page_navigation.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
@@ -884,8 +885,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
             _menuTile(
               Icons.event_available_outlined,
               'ورد القراءة والختمة',
-              null,
-              trailing: 'قريبا',
+              _openKhatmaSheet,
             ),
             _menuSection('أدوات الصفحة'),
             _menuTile(
@@ -1017,7 +1017,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     );
   }
 
-  /// الشريط السفلي: بحث (يمين) - فهرس (النص) - القارئ (شمال).
+  /// الشريط السفلي: بحث (يمين) - الفهرس - الورد - القارئ (شمال).
   Widget _buildBottomBar() {
     return AnimatedSize(
       duration: const Duration(milliseconds: 180),
@@ -1037,6 +1037,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                       () => Navigator.of(context).pushNamed('/index'),
                     ),
                     _barButton(
+                      Icons.event_available_outlined,
+                      'الورد',
+                      _openKhatmaSheet,
+                    ),
+                    _barButton(
                       Icons.headphones,
                       'القارئ',
                       () => setState(() => _playerOpen = !_playerOpen),
@@ -1047,6 +1052,12 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
             )
           : const SizedBox(width: double.infinity),
     );
+  }
+
+  /// ورقة الختمات. لو المستخدم طلب يفتح موضعه، بننقله لصفحته.
+  Future<void> _openKhatmaSheet() async {
+    final page = await showKhatmaSheet(context);
+    if (page != null && mounted) _goToPage(page);
   }
 
   @override

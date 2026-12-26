@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:rafiq/features/wird/data/khatma_math.dart';
 import 'package:rafiq/features/wird/data/wird_hooks.dart';
 import 'package:rafiq/features/wird/data/wird_models.dart';
 import 'package:rafiq/features/wird/data/wird_quran.dart';
@@ -32,10 +33,30 @@ class WirdMarkPreview {
   final bool needsConfirm;
 }
 
+/// ملف الورد موجود بس مش مقروء. مش بنرجّع بيانات فاضية في الحالة دي:
+/// لو رجّعناها، أول حفظ بعدها هيكتب فاضي فوق ورد المستخدم.
+class WirdLoadException implements Exception {
+  WirdLoadException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
 class WirdStore {
   static const _fileName = 'wird_v2.json';
   static WirdData? _cache;
   static Future<void> _queue = Future<void>.value();
+
+  /// آخر خطأ في القراءة أو الحفظ (للشاشات تعرضه للمستخدم).
+  static String? lastLoadError;
+  static String? lastSaveError;
+
+  /// اتقريت البيانات من النسخة الاحتياطية لأن الملف الأساسي كان تالف.
+  static bool recoveredFromBackup = false;
+
+  /// مكان الملف. بيتغيّر في الاختبارات بس (عشان منلمسش ملفات المستخدم).
+  @visibleForTesting
+  static Future<Directory>? Function()? directoryOverride;
 
   /// بيزيد مع كل حفظ، والشاشات بتسمعه عشان تتحدّث.
   static final ValueNotifier<int> changes = ValueNotifier<int>(0);
@@ -57,27 +78,70 @@ class WirdStore {
       dayKey(today().subtract(Duration(days: daysAgo)));
 
   // ---------- ملف ----------
+  static Future<Directory> _dir() async =>
+      directoryOverride != null
+          ? (await directoryOverride!())!
+          : getApplicationSupportDirectory();
+
   static Future<File> _file() async {
-    final dir = await getApplicationSupportDirectory();
+    final dir = await _dir();
     return File('${dir.path}/$_fileName');
   }
+
+  /// ملف مؤقت في نفس الفولدر — الكتابة فيه وبعدين rename = استبدال ذري.
+  static Future<File> _tmpFile() async {
+    final dir = await _dir();
+    return File('${dir.path}/$_fileName.tmp');
+  }
+
+  /// نسخة احتياطية من آخر ملف سليم.
+  static Future<File> _backupFile() async {
+    final dir = await _dir();
+    return File('${dir.path}/$_fileName.bak');
+  }
+
+  static WirdData _parse(String raw) =>
+      WirdData.fromJson(Map<String, dynamic>.from(jsonDecode(raw) as Map));
 
   static Future<WirdData> load() async {
     final cached = _cache;
     if (cached != null) return cached;
-    WirdData data;
-    try {
-      final file = await _file();
-      data = await file.exists()
-          ? WirdData.fromJson(
-              Map<String, dynamic>.from(jsonDecode(await file.readAsString()) as Map),
-            )
-          : WirdData();
-    } catch (e) {
-      debugPrint('WirdStore.load failed: $e');
-      data = WirdData();
+    final file = await _file();
+    final bak = await _backupFile();
+    if (!await file.exists()) {
+      // ممكن يكون الملف الأساسي ضاع (مسح/ترقية) والنسخة الاحتياطية موجودة.
+      if (await bak.exists()) {
+        try {
+          final data = _parse(await bak.readAsString());
+          recoveredFromBackup = true;
+          return _cache = data;
+        } catch (e) {
+          lastLoadError = 'النسخة الاحتياطية للورد مش مقروءة: $e';
+        }
+      }
+      return _cache = WirdData();
     }
-    return _cache = data;
+    try {
+      final data = _parse(await file.readAsString());
+      lastLoadError = null;
+      return _cache = data;
+    } catch (e) {
+      lastLoadError = 'ملف الورد مش مقروء: $e';
+      debugPrint('WirdStore.load failed: $e');
+    }
+    // الملف الأساسي تالف: بنجرب النسخة الاحتياطية قبل ما نستسلم.
+    if (await bak.exists()) {
+      try {
+        final data = _parse(await bak.readAsString());
+        recoveredFromBackup = true;
+        return _cache = data;
+      } catch (e) {
+        lastLoadError = 'ملف الورد والنسخة الاحتياطية مش مقروءين: $e';
+        debugPrint('WirdStore.load backup failed: $e');
+      }
+    }
+    // مش بنرجّع فاضي ومش بنكاش حاجة: الشاشة لازم تقول للمستخدم إن فيه مشكلة.
+    throw WirdLoadException(lastLoadError ?? 'ملف الورد مش مقروء');
   }
 
   static Future<void> save(WirdData data) {
@@ -88,14 +152,7 @@ class WirdStore {
       if (!p.isKhatma) p.log.removeWhere((k, _) => k.compareTo(cutoff) < 0);
     }
     final json = jsonEncode(data.toJson());
-    _queue = _queue.then((_) async {
-      try {
-        final file = await _file();
-        await file.writeAsString(json, flush: true);
-      } catch (e) {
-        debugPrint('WirdStore.save failed: $e');
-      }
-    });
+    _queue = _queue.then((_) => _writeAtomic(json));
     changes.value++;
     try {
       WirdHooks.onChanged();
@@ -103,6 +160,34 @@ class WirdStore {
       debugPrint('WirdHooks.onChanged failed: $e');
     }
     return _queue;
+  }
+
+  /// كتابة ذرية: الملف المؤقت الأول، نسخة احتياطية من القديم، وبعدين rename.
+  /// لو التطبيق قفل في نص الكتابة، الملف الأساسي بيفضل زي ما هو.
+  static Future<void> _writeAtomic(String json) async {
+    File? tmp;
+    try {
+      final file = await _file();
+      final bak = await _backupFile();
+      tmp = await _tmpFile();
+      await tmp.writeAsString(json, flush: true);
+      if (await file.exists()) {
+        try {
+          await file.copy(bak.path);
+        } catch (e) {
+          // النسخة الاحتياطية مش أساسية: لو فشلت، الكتابة الأساسية تكمّل.
+          debugPrint('WirdStore.backup failed: $e');
+        }
+      }
+      await tmp.rename(file.path);
+      lastSaveError = null;
+    } catch (e) {
+      lastSaveError = 'حفظ الورد فشل: $e';
+      debugPrint('WirdStore.save failed: $e');
+      try {
+        if (tmp != null && await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+    }
   }
 
   static String newId() => DateTime.now().microsecondsSinceEpoch.toString();
@@ -135,6 +220,187 @@ class WirdStore {
     return null;
   }
 
+  // ---------- الختمات ----------
+  // الختمة = خطة بنطاق صفحات محدد (أجزاء / صفحات / سور) ومدة بالأيام.
+  // مفيش أيام راحة ومفيش ربط بالصلوات: كل يوم كامل لوحده.
+
+  /// الخطة دي ختمة بنطاق (النظام الجديد).
+  static bool isScopedKhatma(WirdPlan p) => p.hasScope;
+
+  static DateTime startedOnOf(WirdPlan p) => parseDay(p.startedOn ?? p.createdOn);
+
+  static int dayIndex(WirdPlan p) =>
+      KhatmaMath.dayIndexFor(startedOnOf(p), today());
+
+  static int dayIndexOf(WirdPlan p, String day) =>
+      KhatmaMath.dayIndexFor(startedOnOf(p), parseDay(day));
+
+  static int totalPagesOf(WirdPlan p) =>
+      KhatmaMath.totalPages(p.scopeStartPage, p.scopeEndPage);
+
+  /// الورد اليومي بالصفحات. أقل حاجة صفحة واحدة.
+  static int dailyPagesOf(WirdPlan p) {
+    final total = totalPagesOf(p);
+    if (total <= 0) return khatmaMinDailyPages;
+    return p.amount.clamp(khatmaMinDailyPages, total);
+  }
+
+  /// مدة الختمة بالأيام.
+  static int daysTotalOf(WirdPlan p) =>
+      p.durationDays ??
+      KhatmaMath.daysForDailyPages(totalPagesOf(p), dailyPagesOf(p));
+
+  static KhatmaPortion portionFor(WirdPlan p, int index) =>
+      KhatmaMath.portionOnDay(
+        startPage: p.scopeStartPage,
+        endPage: p.scopeEndPage,
+        dailyPages: dailyPagesOf(p),
+        dayIndex: index,
+      );
+
+  static KhatmaPortion todayPortion(WirdPlan p) => portionFor(p, dayIndex(p));
+
+  static int readPagesOf(WirdPlan p) =>
+      KhatmaMath.readInRange(p.khatmaRead, p.scopeStartPage, p.scopeEndPage);
+
+  static double progressOf(WirdPlan p) => KhatmaMath.progress(
+    readPages: readPagesOf(p),
+    totalPages: totalPagesOf(p),
+  );
+
+  /// عدد الأيام اللي نصيبها اتقرأ كامل.
+  static int completedDaysOf(WirdPlan p) {
+    final lastDay = daysTotalOf(p) - 1;
+    final upto = dayIndex(p) < lastDay ? dayIndex(p) : lastDay;
+    return KhatmaMath.completedDays(
+      startPage: p.scopeStartPage,
+      endPage: p.scopeEndPage,
+      dailyPages: dailyPagesOf(p),
+      read: p.khatmaRead,
+      uptoDayIndex: upto,
+    );
+  }
+
+  static bool portionDone(WirdPlan p, KhatmaPortion portion) {
+    if (portion.isEmpty) return true;
+    for (var pg = portion.startPage; pg <= portion.endPage; pg++) {
+      if (!p.khatmaRead.contains(pg)) return false;
+    }
+    return true;
+  }
+
+  static bool todayDoneFlag(WirdPlan p) =>
+      p.isFinished || portionDone(p, todayPortion(p));
+
+  /// الموضع اللي واقف عنده: أول صفحة لسه ما اتقرأتش في النطاق. 0 لو خلص.
+  static int positionPage(WirdPlan p) =>
+      KhatmaMath.firstUnreadPage(p.khatmaRead, p.scopeStartPage, p.scopeEndPage);
+
+  /// كام صفحة فاتت من غير قراءة (قبل نصيب النهارده).
+  static int behindPages(WirdPlan p) {
+    final portion = todayPortion(p);
+    if (portion.isEmpty) return 0;
+    var n = 0;
+    for (var pg = p.scopeStartPage; pg < portion.startPage; pg++) {
+      if (!p.khatmaRead.contains(pg)) n++;
+    }
+    return n;
+  }
+
+  /// إنشاء ختمة جديدة. النطاق بالصفحات جاهز من الواجهة (WirdQuran).
+  static Future<WirdPlan> createKhatma({
+    required String name,
+    required int colorIndex,
+    required String scopeUnit,
+    required int scopeFrom,
+    required int scopeTo,
+    required int scopeStartPage,
+    required int scopeEndPage,
+    required int dailyPages,
+    required int days,
+  }) async {
+    final total = KhatmaMath.totalPages(scopeStartPage, scopeEndPage);
+    final daily = total <= 0
+        ? khatmaMinDailyPages
+        : dailyPages.clamp(khatmaMinDailyPages, total);
+    final plan = WirdPlan(
+      id: newId(),
+      name: name,
+      kind: WirdKind.khatma,
+      unit: WirdUnit.pages,
+      amount: daily,
+      createdOn: todayKey(),
+      startPage: scopeStartPage,
+      khatmaDays: days,
+      khatmaStart: todayKey(),
+      colorIndex: colorIndex,
+      scopeUnit: scopeUnit,
+      scopeFrom: scopeFrom,
+      scopeTo: scopeTo,
+      scopeStartPage: scopeStartPage,
+      scopeEndPage: scopeEndPage,
+      durationDays: days,
+      startedOn: todayKey(),
+    );
+    await savePlan(plan);
+    return plan;
+  }
+
+  static Future<void> deleteKhatma(String id) => deletePlan(id);
+
+  /// «تم الانتهاء»: بيسجل كل الصفحات لحد آخر نصيب النهارده (بما فيها المتأخر).
+  static Future<int> completeToday(WirdPlan p) async {
+    if (!p.hasScope) return 0;
+    final data = await load();
+    final portion = todayPortion(p);
+    if (portion.isEmpty) return 0;
+    final key = todayKey();
+    final set = p.log.putIfAbsent(key, () => <int>{});
+    final from = KhatmaMath.firstUnreadPage(
+      p.khatmaRead,
+      p.scopeStartPage,
+      portion.endPage,
+    );
+    var added = 0;
+    if (from != 0) {
+      for (var pg = from; pg <= portion.endPage; pg++) {
+        if (pg < p.scopeStartPage) continue;
+        p.khatmaRead.add(pg);
+        if (set.add(pg)) added++;
+      }
+    }
+    p.targets.putIfAbsent(key, () => dailyPagesOf(p));
+    if (KhatmaMath.firstUnreadPage(p.khatmaRead, p.scopeStartPage, p.scopeEndPage) ==
+        0) {
+      p.finishedOn ??= key;
+    }
+    data.lastPlanId = p.id;
+    await save(data);
+    return added;
+  }
+
+  /// تراجع عن تسجيل النهارده في ختمة (لو دُس بالغلط).
+  static Future<void> undoToday(WirdPlan p) async {
+    final data = await load();
+    final key = todayKey();
+    final removed = p.log.remove(key) ?? <int>{};
+    final others = <int>{for (final e in p.log.values) ...e};
+    for (final x in removed) {
+      if (!others.contains(x)) p.khatmaRead.remove(x);
+    }
+    if (p.finishedOn == key) p.finishedOn = null;
+    await save(data);
+  }
+
+  /// الهدف اللي كان ساري في يوم معين (للختمة: نصيب اليوم ده بالصفحات).
+  static int targetForDay(WirdPlan p, String day) {
+    if (p.hasScope) {
+      final portion = portionFor(p, dayIndexOf(p, day));
+      return portion.pages;
+    }
+    return p.targetFor(day);
+  }
+
   // ---------- حسابات ----------
   static int doneOn(WirdPlan p, String day) => p.log[day]?.length ?? 0;
 
@@ -146,10 +412,11 @@ class WirdStore {
     final y = dayOffsetKey(1);
     if (y.compareTo(p.createdOn) < 0) return 0;
     if (p.isKhatma && p.khatmaRead.length >= wirdTotalPages) return 0;
-    return (p.targetFor(y) - doneOn(p, y)).clamp(0, 100000);
+    if (p.hasScope && p.isFinished) return 0;
+    return (targetForDay(p, y) - doneOn(p, y)).clamp(0, 100000);
   }
 
-  static int todayTarget(WirdPlan p) => p.targetFor(todayKey());
+  static int todayTarget(WirdPlan p) => targetForDay(p, todayKey());
 
   /// ورد النهارده الكلي = ورد امبارح المتأخر (لو فيه) + ورد النهارده.
   static int todayTotal(WirdPlan p) => lateOwed(p) + todayTarget(p);
@@ -170,7 +437,7 @@ class WirdStore {
       if (todayComplete(p)) return WirdDayStatus.complete;
       return done > 0 ? WirdDayStatus.partial : WirdDayStatus.none;
     }
-    if (done >= p.targetFor(day)) return WirdDayStatus.complete;
+    if (done >= targetForDay(p, day)) return WirdDayStatus.complete;
     return done > 0 ? WirdDayStatus.partial : WirdDayStatus.none;
   }
 
@@ -223,6 +490,12 @@ class WirdStore {
   /// فاضية لو الورد كله اتسجل (أو لو الخطة نطاق آيات).
   static List<int> currentBlock(WirdPlan p) {
     if (p.isRange) return const <int>[];
+    // الختمة: الكتلة الحالية = نصيب النهارده بالظبط (مش كتل بتحسب من أول المصحف).
+    if (p.hasScope) {
+      final portion = todayPortion(p);
+      if (portion.isEmpty) return const <int>[];
+      return [for (var pg = portion.startPage; pg <= portion.endPage; pg++) pg];
+    }
     final n = p.amount < 1 ? 1 : p.amount;
     for (var lo = 0; lo < wirdTotalPages; lo += n) {
       final hi = (lo + n - 1) < wirdTotalPages - 1 ? lo + n - 1 : wirdTotalPages - 1;
@@ -249,12 +522,43 @@ class WirdStore {
       if (todayDone(p) >= p.rangeEnd - p.rangeStart + 1) return false;
       return page >= q.pageOfAyah(p.rangeStart) && page <= q.pageOfAyah(p.rangeEnd);
     }
+    // الختمة: أي صفحة في النطاق لسه ما اتقرأتش.
+    if (p.hasScope) {
+      return page >= p.scopeStartPage &&
+          page <= p.scopeEndPage &&
+          !p.khatmaRead.contains(page);
+    }
     return pendingPages(p).contains(page);
   }
 
   /// معاينة "تمت القراءة حتى هنا" عند الآية [g] (رقم عام).
   static WirdMarkPreview previewUntil(WirdPlan p, WirdQuran q, int g) {
     final todaySet = p.log[todayKey()] ?? const <int>{};
+    // الختمة: من أول صفحة لسه ما اتقرأتش لحد صفحة الآية دي، وفي حدود النطاق.
+    if (p.hasScope) {
+      final page = q.pageOfAyah(g);
+      if (page < p.scopeStartPage) {
+        return WirdMarkPreview(
+          items: const [],
+          newCount: 0,
+          cursor: g,
+          moveCursor: true,
+          needsConfirm: false,
+        );
+      }
+      final to = page > p.scopeEndPage ? p.scopeEndPage : page;
+      final items = <int>[];
+      for (var pg = p.scopeStartPage; pg <= to; pg++) {
+        if (!p.khatmaRead.contains(pg)) items.add(pg);
+      }
+      return WirdMarkPreview(
+        items: items,
+        newCount: items.where((x) => !todaySet.contains(x)).length,
+        cursor: g > p.cursor ? g : p.cursor,
+        moveCursor: g > p.cursor,
+        needsConfirm: items.length > 3,
+      );
+    }
     if (p.isRange) {
       if (g < p.rangeStart) {
         return WirdMarkPreview(items: const [], newCount: 0, cursor: g, moveCursor: true, needsConfirm: false);
@@ -297,6 +601,18 @@ class WirdStore {
   static WirdMarkPreview previewFinishPage(WirdPlan p, WirdQuran q, int page) {
     final g = q.lastAyahOfPage(page);
     if (p.isRange) return previewUntil(p, q, g);
+    if (p.hasScope) {
+      final ok = page >= p.scopeStartPage &&
+          page <= p.scopeEndPage &&
+          !p.khatmaRead.contains(page);
+      return WirdMarkPreview(
+        items: ok ? [page] : const <int>[],
+        newCount: ok ? 1 : 0,
+        cursor: g > p.cursor ? g : p.cursor,
+        moveCursor: ok && g > p.cursor,
+        needsConfirm: false,
+      );
+    }
     final pending = pendingPages(p);
     final ok = pending.contains(page);
     return WirdMarkPreview(
