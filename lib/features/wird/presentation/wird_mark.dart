@@ -20,6 +20,19 @@ class WirdMark {
     return false;
   }
 
+  /// أطراف الورد الحالي لكل الخطط: أول آية وآخر آية في نصيب كل ورد
+  /// (أرقام عامة 1..6236). التكرار بيتشال لو خطتين ليهم نفس الطرف.
+  static Future<List<int>> portionEdges() async {
+    final data = await WirdStore.load();
+    if (data.plans.isEmpty) return const <int>[];
+    final q = await WirdQuran.load();
+    final out = <int>{};
+    for (final p in data.plans) {
+      out.addAll(WirdStore.portionEdges(p, q));
+    }
+    return out.toList();
+  }
+
   /// "تمت القراءة حتى هنا" عند آية [global] (رقم عام 1..6236).
   static Future<void> untilAyah(BuildContext context, int global) =>
       _run(context, global);

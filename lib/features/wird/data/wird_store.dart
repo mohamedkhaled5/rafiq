@@ -288,6 +288,32 @@ class WirdStore {
   static KhatmaPortion currentPortion(WirdPlan p) =>
       portionFor(p, completedPortionsOf(p));
 
+  /// أطراف الورد الحالي: أول آية وآخر آية في النصيب اللي المستخدم واقف عنده
+  /// (أرقام الآيات العامة 1..6236). دي اللي بتتظلل بالأخضر في المصحف.
+  /// فاضية لو مفيش نصيب حالي (الورد خلص أو النطاق فاضي).
+  static List<int> portionEdges(WirdPlan p, WirdQuran q) {
+    if (p.isRange) {
+      if (p.rangeStart < 1 || p.rangeEnd < p.rangeStart) return const <int>[];
+      // ورد النطاق بيتكرر كل يوم: لو نطاق النهارده اتقرأ خلاص مفيش نصيب حالي.
+      if (todayDone(p) >= p.rangeEnd - p.rangeStart + 1) return const <int>[];
+      var first = p.rangeStart;
+      // لو بدأ النطاق النهارده ووقف في النص، البداية تبقى أول آية لسه ما اتقريتش.
+      if (p.cursorDay == todayKey() &&
+          p.cursor >= p.rangeStart &&
+          p.cursor < p.rangeEnd) {
+        first = p.cursor + 1;
+      }
+      return <int>{first, p.rangeEnd}.toList();
+    }
+    // الختمة والورد بالصفحات: النصيب = كتلة الصفحات اللي واقف عليها دلوقتي.
+    final block = currentBlock(p);
+    if (block.isEmpty) return const <int>[];
+    return <int>{
+      q.firstAyahOfPage(block.first),
+      q.lastAyahOfPage(block.last),
+    }.toList();
+  }
+
   /// رقم اليوم اللي بيتعرض في الكارت (1 = أول يوم في الختمة).
   static int currentDayNumber(WirdPlan p) {
     final total = portionsTotalOf(p);

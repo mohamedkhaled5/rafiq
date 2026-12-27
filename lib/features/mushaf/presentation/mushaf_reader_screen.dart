@@ -66,6 +66,13 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   String? _error;
   QvpWordInfo? _selectedWord;
   bool _wirdHere = false;
+
+  /// أرقام الآيات العامة لأطراف الورد الحالي (أول آية وآخر آية في كل نصيب).
+  List<int> _wirdEdges = const <int>[];
+
+  /// هوتلات تظليل الورد على الصفحة المعروضة، عشان نشيلها لوحدها من غير ما
+  /// نمسح تظليل الصوت أو البحث.
+  List<int> _wirdHighlightHandles = const <int>[];
   bool _bookmarkBusy = false;
   String? _pendingSearchKey;
   int _pendingSearchLen = 1;
@@ -203,6 +210,8 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         _currentPage = target;
         _loading = false;
         _error = null;
+        // هوتلات تظليل الورد بتاعة الصفحة القديمة مالهاش لازمة هنا.
+        _wirdHighlightHandles = const <int>[];
       });
       LastReadStore.save(target);
       _refreshWird();
@@ -220,6 +229,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         if (_pendingSearchPage != null && _pendingSearchPage != target) return;
         _applyAudioHighlight(target);
         _applyPendingSearchHighlight();
+        _applyWirdHighlight();
       });
 
       // Persist the reading position locally; failures must not block reading.
@@ -299,6 +309,43 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     padX: 0.10,
     padY: 0.04,
   );
+
+  /// أطراف الورد الحالي (أول آية وآخر آية في النصيب) — أخضر فاتح.
+  static const QvpHighlightStyle _wirdEdgeHighlightStyle = QvpHighlightStyle(
+    mode: 'band',
+    band: 0xA5D6A7FF,
+    ms: 160,
+    padX: 0.10,
+    padY: 0.04,
+  );
+
+  /// يظلل أطراف الورد الحالي (أول آية وآخر آية في النصيب) على الصفحة دي.
+  /// بيشيل تظليل الورد القديم بس، وسايب تظليل الصوت والبحث زي ما هو.
+  void _applyWirdHighlight() {
+    final qvp = _page;
+    if (qvp == null || qvp.isDisposed) return;
+    for (final handle in _wirdHighlightHandles) {
+      qvp.removeHighlight(handle);
+    }
+    _wirdHighlightHandles = const <int>[];
+    if (_wirdEdges.isEmpty) return;
+    final page = _currentPage;
+    final handles = <int>[];
+    for (final global in _wirdEdges) {
+      final (surah, ayah) = _surahAyahFromGlobal(global);
+      if (_atlas?.pageOf(surah, ayah) != page) continue;
+      handles.add(qvp.highlight('$surah:$ayah', _wirdEdgeHighlightStyle));
+    }
+    _wirdHighlightHandles = handles;
+  }
+
+  /// التظليل بيتحط بعد الفريم اللي الصفحة بتترسم فيه، زي تظليل البحث بالظبط.
+  void _scheduleWirdHighlight() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _applyWirdHighlight();
+    });
+  }
 
   /// يلوّن الكلمات اللي جاية من البحث أو المتشابهات على الصفحة المعروضة.
   void _applyPendingSearchHighlight() {
@@ -518,7 +565,10 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       }
     } else if (_page != null) {
       _page!.clearHighlights();
+      _wirdHighlightHandles = const <int>[];
       _page!.highlight('$surah:$ayah', _audioHighlightStyle);
+      // clearHighlights مسح تظليل الورد كمان، فنرجعه على طول.
+      _applyWirdHighlight();
     }
   }
 
@@ -1327,11 +1377,15 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     );
   }
   /// الصفحة دي عليها ورد لسه ما اتسجلش؟ بيحدد ظهور "تمت القراءة حتى هنا"
-  /// في بطاقة الآية (الدوسة الطويلة).
+  /// في بطاقة الآية (الدوسة الطويلة)، وبيحدّث أطراف الورد اللي بتتظلل بالأخضر.
   Future<void> _refreshWird() async {
     try {
       final v = await WirdMark.pageHasWird(_currentPage);
-      if (mounted && v != _wirdHere) setState(() => _wirdHere = v);
+      final edges = await WirdMark.portionEdges();
+      if (!mounted) return;
+      _wirdEdges = edges;
+      if (v != _wirdHere) setState(() => _wirdHere = v);
+      _scheduleWirdHighlight();
     } catch (e) {
       debugPrint('refreshWird failed: $e');
     }
