@@ -260,6 +260,59 @@ class WirdStore {
 
   static KhatmaPortion todayPortion(WirdPlan p) => portionFor(p, dayIndex(p));
 
+  /// عدد أنصبة الختمة كلها.
+  static int portionsTotalOf(WirdPlan p) => KhatmaMath.portionsCount(
+    startPage: p.scopeStartPage,
+    endPage: p.scopeEndPage,
+    dailyPages: dailyPagesOf(p),
+  );
+
+  /// عدد الأنصبة اللي اتقفلت كاملة من أول النطاق، وده كمان رقم النصيب اللي
+  /// المستخدم واقف عنده دلوقتي (0 = أول نصيب، والعدد الكلي = خلص النطاق).
+  /// بيتحسب من أول صفحة لسه ما اتقرأتش، فهو بيمشي ورا القراءة فعلًا مش
+  /// ورا تاريخ النهارده: لو قرأ نصيبين في يوم واحد، بيرجع 2.
+  static int completedPortionsOf(WirdPlan p) {
+    final total = portionsTotalOf(p);
+    if (total <= 0) return 0;
+    final first = positionPage(p);
+    if (first == 0) return total;
+    return KhatmaMath.portionIndexOf(
+      startPage: p.scopeStartPage,
+      dailyPages: dailyPagesOf(p),
+      page: first,
+    ).clamp(0, total);
+  }
+
+  /// النصيب اللي المستخدم واقف عنده دلوقتي — ده اللي بيتعرض في الكارت
+  /// وبيمشي مع «تم الانتهاء». فاضي لو النطاق كله اتقرأ.
+  static KhatmaPortion currentPortion(WirdPlan p) =>
+      portionFor(p, completedPortionsOf(p));
+
+  /// رقم اليوم اللي بيتعرض في الكارت (1 = أول يوم في الختمة).
+  static int currentDayNumber(WirdPlan p) {
+    final total = portionsTotalOf(p);
+    final n = completedPortionsOf(p) + 1;
+    if (total < 1) return 1;
+    return n.clamp(1, total);
+  }
+
+  /// كام نصيب فات من غير قراءة (بعد ما نشيل نصيب النهارده).
+  static int behindDays(WirdPlan p) => KhatmaMath.missedDays(
+    completedPortions: completedPortionsOf(p),
+    dayIndex: dayIndex(p),
+  );
+
+  /// كام نصيب خلصهم زيادة عن نصيب النهارده.
+  static int aheadDays(WirdPlan p) => KhatmaMath.aheadDays(
+    completedPortions: completedPortionsOf(p),
+    dayIndex: dayIndex(p),
+  );
+
+  /// نصيب النهارده نفسه (بالنصيبة) اتقفل؟ لو المستخدم لسه بيلحق أيام فاتت،
+  /// ده بيرجع false حتى لو قفل نصيب النهارده.
+  static bool duePortionDone(WirdPlan p) =>
+      completedPortionsOf(p) > dayIndex(p);
+
   static int readPagesOf(WirdPlan p) =>
       KhatmaMath.readInRange(p.khatmaRead, p.scopeStartPage, p.scopeEndPage);
 
@@ -295,17 +348,6 @@ class WirdStore {
   /// الموضع اللي واقف عنده: أول صفحة لسه ما اتقرأتش في النطاق. 0 لو خلص.
   static int positionPage(WirdPlan p) =>
       KhatmaMath.firstUnreadPage(p.khatmaRead, p.scopeStartPage, p.scopeEndPage);
-
-  /// كام صفحة فاتت من غير قراءة (قبل نصيب النهارده).
-  static int behindPages(WirdPlan p) {
-    final portion = todayPortion(p);
-    if (portion.isEmpty) return 0;
-    var n = 0;
-    for (var pg = p.scopeStartPage; pg < portion.startPage; pg++) {
-      if (!p.khatmaRead.contains(pg)) n++;
-    }
-    return n;
-  }
 
   /// إنشاء ختمة جديدة. النطاق بالصفحات جاهز من الواجهة (WirdQuran).
   static Future<WirdPlan> createKhatma({
@@ -348,49 +390,68 @@ class WirdStore {
 
   static Future<void> deleteKhatma(String id) => deletePlan(id);
 
-  /// «تم الانتهاء»: بيسجل كل الصفحات لحد آخر نصيب النهارده (بما فيها المتأخر).
-  static Future<int> completeToday(WirdPlan p) async {
+  /// «تم الانتهاء»: بيقفل النصيب اللي المستخدم واقف عنده (من أول صفحة لسه ما
+  /// اتقرأتش لآخر النصيب)، وبعدها بيتعرض النصيب اللي بعده على طول، فيقدر يقرأ
+  /// تاني في نفس اليوم. كل ضغطة = نصيب واحد.
+  static Future<int> completeCurrentPortion(WirdPlan p) async {
     if (!p.hasScope) return 0;
     final data = await load();
-    final portion = todayPortion(p);
+    final portion = currentPortion(p);
     if (portion.isEmpty) return 0;
     final key = todayKey();
     final set = p.log.putIfAbsent(key, () => <int>{});
-    final from = KhatmaMath.firstUnreadPage(
-      p.khatmaRead,
-      p.scopeStartPage,
-      portion.endPage,
-    );
     var added = 0;
-    if (from != 0) {
-      for (var pg = from; pg <= portion.endPage; pg++) {
-        if (pg < p.scopeStartPage) continue;
-        p.khatmaRead.add(pg);
-        if (set.add(pg)) added++;
-      }
+    for (var pg = portion.startPage; pg <= portion.endPage; pg++) {
+      if (pg < p.scopeStartPage || pg > p.scopeEndPage) continue;
+      p.khatmaRead.add(pg);
+      if (set.add(pg)) added++;
     }
     p.targets.putIfAbsent(key, () => dailyPagesOf(p));
-    if (KhatmaMath.firstUnreadPage(p.khatmaRead, p.scopeStartPage, p.scopeEndPage) ==
-        0) {
-      p.finishedOn ??= key;
-    }
+    if (positionPage(p) == 0) p.finishedOn ??= key;
     data.lastPlanId = p.id;
     await save(data);
     return added;
   }
 
-  /// تراجع عن تسجيل النهارده في ختمة (لو دُس بالغلط).
-  static Future<void> undoToday(WirdPlan p) async {
+  /// تراجع عن آخر نصيب اتسجل النهارده (لو دُس بالغلط). بينزّل نصيب واحد بس،
+  /// مش كل تسجيل النهارده، عشان لو قرأ نصيبين يرجّع واحد ويسيب التاني.
+  static Future<int> undoLastPortion(WirdPlan p) async {
     final data = await load();
     final key = todayKey();
-    final removed = p.log.remove(key) ?? <int>{};
-    final others = <int>{for (final e in p.log.values) ...e};
-    for (final x in removed) {
-      if (!others.contains(x)) p.khatmaRead.remove(x);
+    final todayLog = p.log[key];
+    if (todayLog == null || todayLog.isEmpty) return 0;
+    var lastPage = 0;
+    for (final pg in todayLog) {
+      if (pg > lastPage) lastPage = pg;
     }
-    if (p.finishedOn == key) p.finishedOn = null;
+    final portion = portionFor(p, portionIndexOfPage(p, lastPage));
+    final removed = <int>{};
+    for (final pg in todayLog) {
+      final inside = portion.isEmpty ||
+          (pg >= portion.startPage && pg <= portion.endPage);
+      if (inside) removed.add(pg);
+    }
+    final others = <int>{};
+    for (final e in p.log.entries) {
+      if (e.key != key) others.addAll(e.value);
+    }
+    for (final pg in removed) {
+      if (!others.contains(pg)) p.khatmaRead.remove(pg);
+    }
+    todayLog.removeAll(removed);
+    if (todayLog.isEmpty) p.log.remove(key);
+    if (p.finishedOn != null && positionPage(p) != 0) p.finishedOn = null;
+    data.lastPlanId = p.id;
     await save(data);
+    return removed.length;
   }
+
+  /// رقم النصيب اللي فيه الصفحة [page].
+  static int portionIndexOfPage(WirdPlan p, int page) => KhatmaMath.portionIndexOf(
+    startPage: p.scopeStartPage,
+    dailyPages: dailyPagesOf(p),
+    page: page,
+  );
 
   /// الهدف اللي كان ساري في يوم معين (للختمة: نصيب اليوم ده بالصفحات).
   static int targetForDay(WirdPlan p, String day) {
@@ -490,9 +551,9 @@ class WirdStore {
   /// فاضية لو الورد كله اتسجل (أو لو الخطة نطاق آيات).
   static List<int> currentBlock(WirdPlan p) {
     if (p.isRange) return const <int>[];
-    // الختمة: الكتلة الحالية = نصيب النهارده بالظبط (مش كتل بتحسب من أول المصحف).
+    // الختمة: الكتلة الحالية = النصيب اللي واقف عنده (مش كتل بتحسب من أول المصحف).
     if (p.hasScope) {
-      final portion = todayPortion(p);
+      final portion = currentPortion(p);
       if (portion.isEmpty) return const <int>[];
       return [for (var pg = portion.startPage; pg <= portion.endPage; pg++) pg];
     }

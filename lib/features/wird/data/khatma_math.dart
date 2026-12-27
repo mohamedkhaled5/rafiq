@@ -143,6 +143,52 @@ class KhatmaMath {
     return n;
   }
 
+  /// عدد أنصبة النطاق (نصيب كل يوم).
+  static int portionsCount({
+    required int startPage,
+    required int endPage,
+    required int dailyPages,
+  }) {
+    final total = totalPages(startPage, endPage);
+    if (total <= 0) return 0;
+    final daily = dailyPages.clamp(khatmaMinDailyPages, total);
+    return (total + daily - 1) ~/ daily;
+  }
+
+  /// رقم النصيب اللي فيه الصفحة [page] (0 = أول نصيب).
+  static int portionIndexOf({
+    required int startPage,
+    required int dailyPages,
+    required int page,
+  }) {
+    final daily =
+        dailyPages < khatmaMinDailyPages ? khatmaMinDailyPages : dailyPages;
+    final i = (page - startPage) ~/ daily;
+    return i < 0 ? 0 : i;
+  }
+
+  /// عدد الأنصبة اللي فاتت من غير ما تتقفل (من غير نصيب النهارده).
+  /// [completedPortions] عدد الأنصبة اللي اتقفلت، و[dayIndex] رقم النهارده
+  /// من أول الختمة (0 = أول يوم).
+  static int missedDays({
+    required int completedPortions,
+    required int dayIndex,
+  }) {
+    final d = dayIndex < 0 ? 0 : dayIndex;
+    final missed = d - completedPortions;
+    return missed < 0 ? 0 : missed;
+  }
+
+  /// عدد الأنصبة اللي اتقفلت زيادة عن نصيب النهارده (يعني المستخدم سابق).
+  static int aheadDays({
+    required int completedPortions,
+    required int dayIndex,
+  }) {
+    final d = dayIndex < 0 ? 0 : dayIndex;
+    final ahead = completedPortions - (d + 1);
+    return ahead < 0 ? 0 : ahead;
+  }
+
   /// نسبة التقدم 0..1.
   static double progress({required int readPages, required int totalPages}) {
     if (totalPages <= 0) return 0;

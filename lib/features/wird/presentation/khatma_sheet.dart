@@ -39,6 +39,22 @@ String khatmaDateLabel(String? day) {
   return '${d.day} ${_months[d.month - 1]}';
 }
 
+/// «يوم» / «يومين» / «٣ أيام».
+String khatmaDaysWord(int n) {
+  if (n == 1) return 'يوم';
+  if (n == 2) return 'يومين';
+  if (n <= 10) return '$n أيام';
+  return '$n يوم';
+}
+
+/// «سبق بيوم» / «سبق بيومين» / «سبق ٣ أيام».
+String khatmaAheadLabel(int n) =>
+    n == 1 ? 'سبق بيوم' : n == 2 ? 'سبق بيومين' : 'سبق ${khatmaDaysWord(n)}';
+
+/// «متأخر يوم» / «متأخر يومين» / «متأخر ٣ أيام».
+String khatmaLateLabel(int n) =>
+    n == 1 ? 'متأخر يوم' : n == 2 ? 'متأخر يومين' : 'متأخر ${khatmaDaysWord(n)}';
+
 /// بيفتح ورقة الختمات فوق المصحف. بترجع رقم الصفحة لو المستخدم طلب يفتح موضعه.
 Future<int?> showKhatmaSheet(BuildContext context) {
   return showModalBottomSheet<int>(
@@ -144,9 +160,11 @@ class _KhatmaSheetState extends State<KhatmaSheet> {
   }
 
   Future<void> _finish(WirdPlan p) async {
-    final added = await WirdStore.completeToday(p);
+    final added = await WirdStore.completeCurrentPortion(p);
     if (!mounted) return;
     final finished = p.isFinished;
+    final ahead = WirdStore.aheadDays(p);
+    final dueDone = WirdStore.duePortionDone(p);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -156,22 +174,30 @@ class _KhatmaSheetState extends State<KhatmaSheet> {
             finished
                 ? 'تمت الختمة. تقبل الله.'
                 : added == 0
-                ? 'ورد النهارده متسجل خلاص.'
-                : 'اتسجل $added صفحة في "${p.name}".',
+                ? 'النصيب ده متسجل خلاص.'
+                : ahead > 0
+                ? 'خلصت ورد النهارده ✓ — ${khatmaAheadLabel(ahead)}'
+                : dueDone
+                ? 'خلصت ورد النهارده ✓'
+                : 'خلصت نصيب من اللي فاتك.',
           ),
         ),
       );
   }
 
   Future<void> _undo(WirdPlan p) async {
-    await WirdStore.undoToday(p);
+    final removed = await WirdStore.undoLastPortion(p);
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        const SnackBar(
-          duration: Duration(seconds: 3),
-          content: Text('اتشال تسجيل النهارده من الختمة.'),
+        SnackBar(
+          duration: const Duration(seconds: 3),
+          content: Text(
+            removed == 0
+                ? 'مفيش حاجة اتسجلت النهارده تتراجع.'
+                : 'اتشال آخر نصيب سجلته النهارده.',
+          ),
         ),
       );
   }
@@ -423,12 +449,14 @@ class _KhatmaCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final color = khatmaMarkColors[plan.colorIndex.clamp(0, khatmaMarkColors.length - 1)];
-    final portion = WirdStore.todayPortion(plan);
+    final portion = WirdStore.currentPortion(plan);
     final progress = WirdStore.progressOf(plan);
     final positionPage = WirdStore.positionPage(plan);
-    final done = WirdStore.todayDoneFlag(plan);
-    final behind = WirdStore.behindPages(plan);
-    final dayNumber = WirdStore.dayIndex(plan) + 1;
+    final doneToday = WirdStore.todayDone(plan) > 0;
+    final behind = WirdStore.behindDays(plan);
+    final ahead = WirdStore.aheadDays(plan);
+    final dueDone = WirdStore.duePortionDone(plan);
+    final dayNumber = WirdStore.currentDayNumber(plan);
     final daysTotal = WirdStore.daysTotalOf(plan);
 
     final scopeFrom = quran.shortLabel(quran.firstAyahOfPage(plan.scopeStartPage));
@@ -524,14 +552,8 @@ class _KhatmaCard extends StatelessWidget {
                       Text(
                         plan.isFinished
                             ? 'الختمة كاملة'
-                            : behind > 0
-                            ? 'متأخر $behind صفحة'
-                            : '${WirdStore.completedDaysOf(plan)} يوم من $daysTotal',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: behind > 0 && !plan.isFinished
-                              ? theme.colorScheme.error
-                              : null,
-                        ),
+                            : '${WirdStore.completedPortionsOf(plan)} يوم من $daysTotal',
+                        style: theme.textTheme.bodySmall,
                       ),
                     ],
                   ),
@@ -585,19 +607,27 @@ class _KhatmaCard extends StatelessWidget {
                   _chip(theme, 'لحد: ${quran.shortLabel(quran.lastAyahOfPage(portion.endPage))}'),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
+              if (doneToday || behind > 0 || ahead > 0) ...[
+                _dayBanner(
+                  theme,
+                  doneToday: doneToday,
+                  dueDone: dueDone,
+                  ahead: ahead,
+                  behind: behind,
+                ),
+                const SizedBox(height: 10),
+              ],
               Row(
                 children: [
                   Expanded(
                     child: FilledButton.icon(
-                      onPressed: done ? null : onFinish,
-                      icon: Icon(
-                        done ? Icons.check_circle : Icons.check_circle_outline,
-                      ),
-                      label: Text(done ? 'تم اليوم' : 'تم الانتهاء'),
+                      onPressed: onFinish,
+                      icon: const Icon(Icons.check_circle_outline),
+                      label: const Text('تم الانتهاء'),
                     ),
                   ),
-                  if (done)
+                  if (doneToday)
                     TextButton(
                       onPressed: onUndo,
                       child: const Text('تراجع'),
@@ -607,6 +637,66 @@ class _KhatmaCard extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  /// سطر فوق زر «تم الانتهاء»: يقول له إنه خلّص ورد النهارده، وقد إيه سابق،
+  /// أو لو فاته يوم يقول «متأخر يوم».
+  Widget _dayBanner(
+    ThemeData theme, {
+    required bool doneToday,
+    required bool dueDone,
+    required int ahead,
+    required int behind,
+  }) {
+    final isLate = behind > 0;
+    final color = isLate ? theme.colorScheme.error : const Color(0xFF1F6F5C);
+    final lines = <String>[];
+    if (isLate) {
+      lines.add(khatmaLateLabel(behind));
+      if (doneToday) lines.add('خلصت نصيب من اللي فاتك');
+    } else if (dueDone) {
+      lines.add('خلصت ورد النهارده ✓');
+      if (ahead > 0) lines.add(khatmaAheadLabel(ahead));
+    } else {
+      lines.add('خلصت نصيب من اللي فاتك');
+      lines.add('وفاضل ورد النهارده');
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isLate ? Icons.schedule : Icons.check_circle,
+            color: color,
+            size: 20,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final line in lines)
+                  Text(
+                    line,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: lines.length > 1 && line != lines.first ? 13 : 14,
+                      fontWeight:
+                          line == lines.first ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

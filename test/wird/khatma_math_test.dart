@@ -98,6 +98,57 @@ void main() {
     });
   });
 
+  group('أكتر من نصيب في اليوم', () {
+    test('عدد الأنصبة في النطاق', () {
+      expect(
+        KhatmaMath.portionsCount(startPage: 1, endPage: 604, dailyPages: 21),
+        29,
+      );
+      expect(
+        KhatmaMath.portionsCount(startPage: 1, endPage: 10, dailyPages: 3),
+        4,
+      );
+      expect(
+        KhatmaMath.portionsCount(startPage: 5, endPage: 4, dailyPages: 1),
+        0,
+      );
+    });
+
+    test('رقم النصيب اللي فيه الصفحة', () {
+      expect(KhatmaMath.portionIndexOf(startPage: 1, dailyPages: 3, page: 1), 0);
+      expect(KhatmaMath.portionIndexOf(startPage: 1, dailyPages: 3, page: 3), 0);
+      expect(KhatmaMath.portionIndexOf(startPage: 1, dailyPages: 3, page: 4), 1);
+      expect(KhatmaMath.portionIndexOf(startPage: 10, dailyPages: 3, page: 16), 2);
+      // صفحة قبل النطاق = أول نصيب.
+      expect(KhatmaMath.portionIndexOf(startPage: 10, dailyPages: 3, page: 1), 0);
+    });
+
+    test('متأخر: يوم من غير قراءة بيتحسب متأخر بعد ما اليوم يتغير', () {
+      // أول يوم، ولا نصيب اتقفل: مش متأخر.
+      expect(KhatmaMath.missedDays(completedPortions: 0, dayIndex: 0), 0);
+      // قفل نصيب النهارده: مش متأخر.
+      expect(KhatmaMath.missedDays(completedPortions: 1, dayIndex: 0), 0);
+      // اليوم التالي ولا حاجة اتقفلت: متأخر يوم.
+      expect(KhatmaMath.missedDays(completedPortions: 0, dayIndex: 1), 1);
+      expect(KhatmaMath.missedDays(completedPortions: 0, dayIndex: 3), 3);
+      // قفل نصيب واحد وعَدّى يومين: متأخر يوم.
+      expect(KhatmaMath.missedDays(completedPortions: 1, dayIndex: 2), 1);
+    });
+
+    test('سبق: كل نصيب زيادة في نفس اليوم', () {
+      // قفل نصيب النهارده بس.
+      expect(KhatmaMath.aheadDays(completedPortions: 1, dayIndex: 0), 0);
+      // قفل نصيبين في أول يوم: سبق بيوم.
+      expect(KhatmaMath.aheadDays(completedPortions: 2, dayIndex: 0), 1);
+      // تلاتة: سبق بيومين.
+      expect(KhatmaMath.aheadDays(completedPortions: 3, dayIndex: 0), 2);
+      // تاني يوم بعد قراءة يومين: متعادل مش سابق.
+      expect(KhatmaMath.aheadDays(completedPortions: 2, dayIndex: 1), 0);
+      // لسه ما قراش النهارده: مش سابق.
+      expect(KhatmaMath.aheadDays(completedPortions: 0, dayIndex: 0), 0);
+    });
+  });
+
   group('التقدم', () {
     test('أول صفحة لسه ما اتقرأتش', () {
       expect(KhatmaMath.firstUnreadPage({1, 2, 3}, 1, 10), 4);
