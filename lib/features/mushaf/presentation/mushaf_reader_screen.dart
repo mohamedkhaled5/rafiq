@@ -1326,7 +1326,8 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       ],
     );
   }
-  /// الأزرار بتظهر بس في صفحات الورد اللي لسه ما اتسجلتش.
+  /// الصفحة دي عليها ورد لسه ما اتسجلش؟ بيحدد ظهور "تمت القراءة حتى هنا"
+  /// في بطاقة الآية (الدوسة الطويلة).
   Future<void> _refreshWird() async {
     try {
       final v = await WirdMark.pageHasWird(_currentPage);
@@ -1335,8 +1336,6 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       debugPrint('refreshWird failed: $e');
     }
   }
-
-  Future<void> _finishPage() => WirdMark.finishPage(context, _currentPage);
 
   Widget _buildPageControls() {
     return SafeArea(
@@ -1366,15 +1365,6 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                if (_wirdHere)
-                  TextButton.icon(
-                    onPressed: _loading ? null : _finishPage,
-                    icon: const Icon(Icons.check_circle_outline, size: 18),
-                    label: const Text('خلصت الصفحة'),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ),
               ],
             ),
             IconButton.filledTonal(

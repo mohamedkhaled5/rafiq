@@ -1,15 +1,15 @@
-// تسجيل القراءة من المصحف: "تمت القراءة حتى هنا" و"خلصت الصفحة".
+// تسجيل القراءة من المصحف: "تمت القراءة حتى هنا".
 // بيختار الخطة (لو فيه أكتر من واحدة)، ويعرض اللي هيتسجل قبل الحفظ لو القفزة كبيرة.
 
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/wird/data/wird_quran.dart';
 import 'package:rafiq/features/wird/data/wird_store.dart';
 
-enum _Choice { all, positionOnly, singlePage, cancel }
+enum _Choice { all, positionOnly, cancel }
 
 class WirdMark {
   /// الصفحة دي عليها ورد (في كتلة ورد حالية لسه ما اتسجلتش)؟ بيتحكم في ظهور
-  /// الأزرار في المصحف.
+  /// "تمت القراءة حتى هنا" في بطاقة الآية.
   static Future<bool> pageHasWird(int page) async {
     final data = await WirdStore.load();
     if (data.plans.isEmpty) return false;
@@ -22,11 +22,7 @@ class WirdMark {
 
   /// "تمت القراءة حتى هنا" عند آية [global] (رقم عام 1..6236).
   static Future<void> untilAyah(BuildContext context, int global) =>
-      _run(context, global: global, page: null);
-
-  /// "خلصت الصفحة" لصفحة [page].
-  static Future<void> finishPage(BuildContext context, int page) =>
-      _run(context, global: null, page: page);
+      _run(context, global);
 
   static void _toast(BuildContext context, String text) {
     ScaffoldMessenger.of(context)
@@ -34,7 +30,7 @@ class WirdMark {
       ..showSnackBar(SnackBar(duration: const Duration(seconds: 3), content: Text(text)));
   }
 
-  static Future<void> _run(BuildContext context, {int? global, int? page}) async {
+  static Future<void> _run(BuildContext context, int global) async {
     final data = await WirdStore.load();
     if (!context.mounted) return;
     if (data.plans.isEmpty) {
@@ -61,9 +57,7 @@ class WirdMark {
     }
     if (!context.mounted) return;
 
-    var m = page != null
-        ? WirdStore.previewFinishPage(plan, q, page)
-        : WirdStore.previewUntil(plan, q, global!);
+    var m = WirdStore.previewUntil(plan, q, global);
 
     if (m.needsConfirm) {
       final choice = await showDialog<_Choice>(
@@ -72,14 +66,11 @@ class WirdMark {
           count: m.newCount,
           unit: plan.unitWord,
           planName: plan.name,
-          canSingle: page != null && !plan.isRange,
         ),
       );
       if (choice == null || choice == _Choice.cancel || !context.mounted) return;
       if (choice == _Choice.positionOnly) {
         m = WirdMarkPreview(items: const [], newCount: 0, cursor: m.cursor, moveCursor: true, needsConfirm: false);
-      } else if (choice == _Choice.singlePage) {
-        m = WirdMarkPreview(items: [page!], newCount: 1, cursor: m.cursor, moveCursor: true, needsConfirm: false);
       }
     }
 
@@ -140,12 +131,10 @@ class _ConfirmDialog extends StatelessWidget {
     required this.count,
     required this.unit,
     required this.planName,
-    required this.canSingle,
   });
   final int count;
   final String unit;
   final String planName;
-  final bool canSingle;
 
   @override
   Widget build(BuildContext context) {
@@ -158,11 +147,6 @@ class _ConfirmDialog extends StatelessWidget {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, _Choice.all), child: Text('سجّل الـ$count')),
-          if (canSingle)
-            TextButton(
-              onPressed: () => Navigator.pop(context, _Choice.singlePage),
-              child: const Text('الصفحة دي بس'),
-            ),
           TextButton(
             onPressed: () => Navigator.pop(context, _Choice.positionOnly),
             child: const Text('حرّك موضعي بس'),

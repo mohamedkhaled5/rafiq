@@ -658,33 +658,6 @@ class WirdStore {
     );
   }
 
-  /// معاينة "خلصت الصفحة" لصفحة [page].
-  static WirdMarkPreview previewFinishPage(WirdPlan p, WirdQuran q, int page) {
-    final g = q.lastAyahOfPage(page);
-    if (p.isRange) return previewUntil(p, q, g);
-    if (p.hasScope) {
-      final ok = page >= p.scopeStartPage &&
-          page <= p.scopeEndPage &&
-          !p.khatmaRead.contains(page);
-      return WirdMarkPreview(
-        items: ok ? [page] : const <int>[],
-        newCount: ok ? 1 : 0,
-        cursor: g > p.cursor ? g : p.cursor,
-        moveCursor: ok && g > p.cursor,
-        needsConfirm: false,
-      );
-    }
-    final pending = pendingPages(p);
-    final ok = pending.contains(page);
-    return WirdMarkPreview(
-      items: ok ? [page] : const <int>[],
-      newCount: ok ? 1 : 0,
-      cursor: g > p.cursor ? g : p.cursor,
-      moveCursor: ok && g > p.cursor,
-      needsConfirm: false,
-    );
-  }
-
   static Future<void> applyMark(WirdPlan p, WirdMarkPreview m) async {
     final data = await load();
     final key = todayKey();
