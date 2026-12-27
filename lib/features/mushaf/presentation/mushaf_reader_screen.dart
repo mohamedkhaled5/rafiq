@@ -1383,12 +1383,27 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       final v = await WirdMark.pageHasWird(_currentPage);
       final edges = await WirdMark.portionEdges();
       if (!mounted) return;
-      _wirdEdges = edges;
-      if (v != _wirdHere) setState(() => _wirdHere = v);
+      // لو الأطراف اتغيرت لازم setState: من غيره مفيش فريم جديد، والتظليل
+      // بيتحط في post-frame callback فكان ممكن يستنى فريم تاني بعد كده.
+      final edgesChanged = !_sameEdges(_wirdEdges, edges);
+      if (edgesChanged || v != _wirdHere) {
+        setState(() {
+          _wirdEdges = edges;
+          _wirdHere = v;
+        });
+      }
       _scheduleWirdHighlight();
     } catch (e) {
       debugPrint('refreshWird failed: $e');
     }
+  }
+
+  static bool _sameEdges(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   Widget _buildPageControls() {

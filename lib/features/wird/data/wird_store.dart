@@ -288,28 +288,65 @@ class WirdStore {
   static KhatmaPortion currentPortion(WirdPlan p) =>
       portionFor(p, completedPortionsOf(p));
 
-  /// أطراف الورد الحالي: أول آية وآخر آية في النصيب اللي المستخدم واقف عنده
-  /// (أرقام الآيات العامة 1..6236). دي اللي بتتظلل بالأخضر في المصحف.
+  /// أول آية لسه ما اتقرأتش في الخطة — بالآية مش بالصفحة.
+  /// ده اللي بيتعرض في «واقف عند» وبيبدأ منه التظليل الأخضر.
+  ///
+  /// الختمة وورد الصفحات: أول آية في أول صفحة لسه ما اتقرأتش. بس لو المستخدم
+  /// وقف في نص صفحة (الموضع محفوظ بالآية في [WirdPlan.cursor]، وضغط على شيب
+  /// الورد مثلاً)، البداية تبقى اللي بعد الآية اللي وقف عندها — مش أول آية في
+  /// الصفحة اللي بعدها. من غير ده، الوقوف عند 149 كان بيقول 152 (أول آية في
+  /// الصفحة التالية) والتظليل الأخضر مكانه ما بيتحركش.
+  /// النطاق: اللي بعد آخرة اللي وقف عنده (النطاق بيتكرر كل يوم).
+  /// 0 لو مفيش حاجة فاضلة.
+  static int firstUnreadAyah(WirdPlan p, WirdQuran q) {
+    if (p.isRange) {
+      if (p.rangeStart < 1 || p.rangeEnd < p.rangeStart) return 0;
+      if (todayDone(p) >= p.rangeEnd - p.rangeStart + 1) return 0;
+      if (p.cursorDay == todayKey() &&
+          p.cursor >= p.rangeStart &&
+          p.cursor < p.rangeEnd) {
+        return p.cursor + 1;
+      }
+      return p.rangeStart;
+    }
+    final block = currentBlock(p);
+    if (block.isEmpty) return 0;
+    // لو المستخدم وقف في نص صفحة، اللي بعد الآية اللي وقف عندها هو أول حاجة
+    // لسه ما اتقريتش — حتى لو الصفحة نفسها متسجلة.
+    if (p.cursor > 0) {
+      final cursorPage = q.pageOfAyah(p.cursor);
+      final insideBlock = cursorPage >= block.first && cursorPage <= block.last;
+      if (insideBlock && p.cursor < q.lastAyahOfPage(cursorPage)) {
+        return p.cursor + 1;
+      }
+    }
+    // غير كده: أول آية في أول صفحة لسه ما اتقرأتش في الكتلة.
+    var firstPage = block.first;
+    for (final pg in block) {
+      if (!p.khatmaRead.contains(pg)) {
+        firstPage = pg;
+        break;
+      }
+    }
+    return q.firstAyahOfPage(firstPage);
+  }
+
+  /// أطراف الورد الحالي: أول آية لسه ما اتقريتش وآخر آية في النصيب اللي
+  /// المستخدم واقف عنده (أرقام الآيات العامة 1..6236). دي اللي بتتظلل بالأخضر.
   /// فاضية لو مفيش نصيب حالي (الورد خلص أو النطاق فاضي).
   static List<int> portionEdges(WirdPlan p, WirdQuran q) {
     if (p.isRange) {
       if (p.rangeStart < 1 || p.rangeEnd < p.rangeStart) return const <int>[];
-      // ورد النطاق بيتكرر كل يوم: لو نطاق النهارده اتقرأ خلاص مفيش نصيب حالي.
-      if (todayDone(p) >= p.rangeEnd - p.rangeStart + 1) return const <int>[];
-      var first = p.rangeStart;
-      // لو بدأ النطاق النهارده ووقف في النص، البداية تبقى أول آية لسه ما اتقريتش.
-      if (p.cursorDay == todayKey() &&
-          p.cursor >= p.rangeStart &&
-          p.cursor < p.rangeEnd) {
-        first = p.cursor + 1;
-      }
+      final first = firstUnreadAyah(p, q);
+      if (first == 0) return const <int>[];
       return <int>{first, p.rangeEnd}.toList();
     }
     // الختمة والورد بالصفحات: النصيب = كتلة الصفحات اللي واقف عليها دلوقتي.
     final block = currentBlock(p);
     if (block.isEmpty) return const <int>[];
+    final first = firstUnreadAyah(p, q);
     return <int>{
-      q.firstAyahOfPage(block.first),
+      first == 0 ? q.firstAyahOfPage(block.first) : first,
       q.lastAyahOfPage(block.last),
     }.toList();
   }
@@ -365,7 +402,10 @@ class WirdStore {
       }
       return WirdAyahFit.inside;
     }
-    if (p.khatmaRead.contains(q.pageOfAyah(g))) return WirdAyahFit.alreadyRead;
+    // متسجلة قبل كده = قبل أول آية لسه ما اتقرأتش. الصفحة ممكن تكون متسجلة
+    // والمستخدم وقف في نصها، فالآيات اللي بعد موقفه لسه ما اتقريتش.
+    final first = firstUnreadAyah(p, q);
+    if (first != 0 && g < first) return WirdAyahFit.alreadyRead;
     return WirdAyahFit.inside;
   }
 
@@ -535,6 +575,12 @@ class WirdStore {
     }
     todayLog.removeAll(removed);
     if (todayLog.isEmpty) p.log.remove(key);
+    // الموضع بالآية بقى مش صح بعد التراجع (الصفحة اللي كان فيها اتشالت)،
+    // فبنرجّع الموضع للصفحة.
+    if (!p.isRange && removed.isNotEmpty) {
+      p.cursor = 0;
+      p.cursorDay = null;
+    }
     if (p.finishedOn != null && positionPage(p) != 0) p.finishedOn = null;
     data.lastPlanId = p.id;
     await save(data);
@@ -797,6 +843,10 @@ class WirdStore {
       final others = <int>{for (final e in p.log.values) ...e};
       for (final x in removed) {
         if (!others.contains(x)) p.khatmaRead.remove(x);
+      }
+      if (removed.isNotEmpty) {
+        p.cursor = 0;
+        p.cursorDay = null;
       }
     }
     await save(data);

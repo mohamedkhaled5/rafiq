@@ -462,9 +462,19 @@ class _KhatmaCard extends StatelessWidget {
     final scopeFrom = quran.shortLabel(quran.firstAyahOfPage(plan.scopeStartPage));
     final scopeTo = quran.shortLabel(quran.lastAyahOfPage(plan.scopeEndPage));
 
-    final positionLabel = positionPage == 0
-        ? 'خلصت النطاق كله'
-        : quran.shortLabel(quran.firstAyahOfPage(positionPage));
+    // «واقف عند» بالآية مش بأول آية في الصفحة اللي بعدها: لو وقف في نص
+    // صفحة، الموضع يبقى اللي بعد الآية اللي وقف عندها.
+    final positionAyah = WirdStore.firstUnreadAyah(plan, quran);
+    final positionLabel = positionAyah != 0
+        ? quran.shortLabel(positionAyah)
+        : (positionPage == 0
+              ? 'خلصت النطاق كله'
+              : quran.shortLabel(quran.firstAyahOfPage(positionPage)));
+
+    // «من» هي نفس أول آية في التظليل الأخضر: أول آية لسه ما اتقريتش في النصيب.
+    final portionStartAyah = positionAyah != 0
+        ? positionAyah
+        : quran.firstAyahOfPage(portion.startPage);
 
     var readInPortion = 0;
     if (!portion.isEmpty) {
@@ -599,7 +609,7 @@ class _KhatmaCard extends StatelessWidget {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  _chip(theme, 'من: ${quran.shortLabel(quran.firstAyahOfPage(portion.startPage))}'),
+                  _chip(theme, 'من: ${quran.shortLabel(portionStartAyah)}'),
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 8),
                     child: Icon(Icons.arrow_back, size: 16),
