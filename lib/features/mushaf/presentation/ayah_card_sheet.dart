@@ -9,6 +9,8 @@ import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
 import 'package:rafiq/features/quran_tools/data/quran_tools_api.dart';
 import 'package:rafiq/features/quran_tools/data/quran_tools_store.dart';
 import 'package:rafiq/features/share_ayah/presentation/share_ayah_sheet.dart';
+import 'package:rafiq/features/wird/data/wird_quran.dart';
+import 'package:rafiq/features/wird/data/wird_store.dart';
 import 'package:rafiq/features/wird/presentation/wird_mark.dart';
 import 'package:rafiq/features/word_meanings/data/word_meanings_repository.dart';
 
@@ -97,6 +99,13 @@ class _AyahCardState extends State<_AyahCard> {
   Future<WordMeanings>? _meanings;
   Future<_Tools>? _tools;
 
+  /// الأوراد والختمات اللي المستخدم عملها — شيب تحت المحتوى. null لحد ما تتحمل.
+  List<WirdPlan>? _plans;
+  WirdQuran? _wirdQuran;
+
+  /// رسالة بتظهر تحت الشيب لو الآية مش في الورد (أو متسجلة قبل كده).
+  String? _chipNote;
+
   @override
   void initState() {
     super.initState();
@@ -104,6 +113,22 @@ class _AyahCardState extends State<_AyahCard> {
     _word = widget.startWord < 1 ? 1 : widget.startWord;
     _pages = PageController(initialPage: _global - 1);
     _refresh();
+    _loadWirds();
+  }
+
+  Future<void> _loadWirds() async {
+    try {
+      final data = await WirdStore.load();
+      final q = await WirdQuran.load();
+      if (!mounted) return;
+      setState(() {
+        _plans = data.plans;
+        _wirdQuran = q;
+      });
+    } catch (e) {
+      debugPrint('ayah card wirds failed: $e');
+      if (mounted) setState(() => _plans = const <WirdPlan>[]);
+    }
   }
 
   @override
@@ -125,6 +150,120 @@ class _AyahCardState extends State<_AyahCard> {
       _word = w;
       _refresh();
     });
+  }
+
+  /// دوسة على شيب ورد: يسجّل في الورد ده لحد الآية اللي في البطاقة.
+  /// لو الآية برّه الورد، بنقول للمستخدم هنا في البطاقة ونغيّرش حاجة.
+  void _tapWirdChip(WirdPlan plan) {
+    final q = _wirdQuran;
+    if (q == null) return;
+    final g = _global;
+    final fit = WirdStore.fitOf(plan, q, g);
+    if (fit != WirdAyahFit.inside) {
+      setState(() => _chipNote = _chipNoteFor(plan, q, fit));
+      return;
+    }
+    final ctx = widget.parentContext;
+    Navigator.of(context).pop();
+    if (ctx.mounted) WirdMark.planAt(ctx, plan, g);
+  }
+
+  String _chipNoteFor(WirdPlan plan, WirdQuran q, WirdAyahFit fit) {
+    final span = WirdStore.spanLabel(plan, q);
+    return switch (fit) {
+      WirdAyahFit.finished => '«${plan.name}» خلص خلاص، مفيش فيه نصيب فاضل.',
+      WirdAyahFit.alreadyRead =>
+        '«${plan.name}»: الآية دي متسجلة قبل كده، مفيش حاجة اتغيرت.',
+      WirdAyahFit.outside =>
+        'الآية دي خارج نطاق «${plan.name}»'
+            '${span.isEmpty ? '' : ' ($span)'}. مفيش حاجة اتسجلت.',
+      WirdAyahFit.inside => '',
+    };
+  }
+
+  Widget _wirdChip(WirdPlan plan, WirdQuran? q) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.primary;
+    final fits =
+        q != null && WirdStore.fitOf(plan, q, _global) == WirdAyahFit.inside;
+    return Opacity(
+      opacity: fits ? 1 : 0.55,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: q == null ? null : () => _tapWirdChip(plan),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: color.withValues(alpha: 0.35)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.event_available_outlined, size: 20, color: color),
+              const SizedBox(width: 6),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    plan.name,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Text(
+                    plan.kind.label,
+                    style: const TextStyle(fontSize: 10, color: Colors.black54),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// شيب الأوراد والختمات اللي المستخدم عملها. كل شيب بيسجّل في ورده لحد
+  /// الآية اللي في البطاقة.
+  Widget _wirdChips() {
+    final plans = _plans;
+    if (plans == null || plans.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 10, bottom: 6),
+          child: Text(
+            'دوس على وردك علشان تسجّل إنك قريت لحد الآية دي.',
+            style: TextStyle(fontSize: 11, color: Colors.black54),
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final plan in plans)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: _wirdChip(plan, _wirdQuran),
+                ),
+            ],
+          ),
+        ),
+        if (_chipNote != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              _chipNote!,
+              style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _ayahPage(int index) {
@@ -341,6 +480,7 @@ class _AyahCardState extends State<_AyahCard> {
                       setState(() {
                         _global = i + 1;
                         _word = 1;
+                        _chipNote = null;
                         _refresh();
                       });
                       widget.onAyahChanged(_global);
@@ -383,6 +523,7 @@ class _AyahCardState extends State<_AyahCard> {
                     ),
                   ),
                 ),
+                _wirdChips(),
                 const SizedBox(height: 10),
                 Row(
                   children: [

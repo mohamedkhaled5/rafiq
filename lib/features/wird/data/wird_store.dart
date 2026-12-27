@@ -314,6 +314,75 @@ class WirdStore {
     }.toList();
   }
 
+  // ---------- حدود الورد وشيب بطاقة الآية ----------
+
+  /// حدود الخطة بالآيات: (أول آية، آخر آية).
+  /// الختمة: من أول آية في أول صفحة في النطاق لآخر آية في آخر صفحة.
+  /// النطاق: rangeStart..rangeEnd. ورد الصفحات: الكتلة الحالية.
+  /// (0، 0) لو مفيش حدود معروفة.
+  static (int, int) spanOf(WirdPlan p, WirdQuran q) {
+    if (p.isRange) {
+      if (p.rangeStart < 1 || p.rangeEnd < p.rangeStart) return (0, 0);
+      return (p.rangeStart, p.rangeEnd);
+    }
+    if (p.hasScope) {
+      return (
+        q.firstAyahOfPage(p.scopeStartPage),
+        q.lastAyahOfPage(p.scopeEndPage),
+      );
+    }
+    final block = currentBlock(p);
+    if (block.isEmpty) return (0, 0);
+    return (q.firstAyahOfPage(block.first), q.lastAyahOfPage(block.last));
+  }
+
+  /// الورد خلص خالص: مفيش نصيب فاضل فيه.
+  static bool planFinished(WirdPlan p) {
+    if (p.isRange) return false; // النطاق بيتكرر كل يوم
+    if (p.hasScope) return p.isFinished;
+    return currentBlock(p).isEmpty;
+  }
+
+  /// الآية [g] جوه حدود الخطة (بغض النظر عن كونها اتقرأت أو لأ)؟
+  static bool ayahInSpan(WirdPlan p, WirdQuran q, int g) {
+    final (a, b) = spanOf(p, q);
+    if (a < 1 || b < a) return false;
+    return g >= a && g <= b;
+  }
+
+  /// الآية دي هتسجّل في الخطة دي، ولا هي برّه، ولا متسجلة قبل كده؟
+  /// ده اللي شيب الورد في بطاقة الآية بيسأل عنه قبل ما يسجّل.
+  static WirdAyahFit fitOf(WirdPlan p, WirdQuran q, int g) {
+    if (planFinished(p)) return WirdAyahFit.finished;
+    if (!ayahInSpan(p, q, g)) return WirdAyahFit.outside;
+    if (p.isRange) {
+      final total = p.rangeEnd - p.rangeStart + 1;
+      if (total > 0 && todayDone(p) >= total) return WirdAyahFit.alreadyRead;
+      if (p.cursorDay == todayKey() &&
+          p.cursor >= p.rangeStart &&
+          p.cursor >= g) {
+        return WirdAyahFit.alreadyRead;
+      }
+      return WirdAyahFit.inside;
+    }
+    if (p.khatmaRead.contains(q.pageOfAyah(g))) return WirdAyahFit.alreadyRead;
+    return WirdAyahFit.inside;
+  }
+
+  /// حدود الخطة بالكلام: «من التوبة 10 لـ التوبة 20» أو «من صفحة 5 لصفحة 7».
+  static String spanLabel(WirdPlan p, WirdQuran q) {
+    if (p.isRange) {
+      if (p.rangeStart < 1 || p.rangeEnd < p.rangeStart) return '';
+      return 'من ${q.shortLabel(p.rangeStart)} لـ ${q.shortLabel(p.rangeEnd)}';
+    }
+    if (p.hasScope) {
+      return 'من صفحة ${p.scopeStartPage} لصفحة ${p.scopeEndPage}';
+    }
+    final block = currentBlock(p);
+    if (block.isEmpty) return '';
+    return 'من صفحة ${block.first} لصفحة ${block.last}';
+  }
+
   /// رقم اليوم اللي بيتعرض في الكارت (1 = أول يوم في الختمة).
   static int currentDayNumber(WirdPlan p) {
     final total = portionsTotalOf(p);

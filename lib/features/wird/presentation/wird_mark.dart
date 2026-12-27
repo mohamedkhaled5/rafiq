@@ -37,6 +37,32 @@ class WirdMark {
   static Future<void> untilAyah(BuildContext context, int global) =>
       _run(context, global);
 
+  /// شيب الورد في بطاقة الآية: يسجّل في الورد [plan] لحد الآية [global].
+  /// لو الآية برّه حدود الورد، بيقول للمستخدم وخلاص من غير ما يغيّر حاجة.
+  static Future<void> planAt(
+    BuildContext context,
+    WirdPlan plan,
+    int global,
+  ) async {
+    final WirdQuran q;
+    try {
+      q = await WirdQuran.load();
+    } catch (e) {
+      if (context.mounted) _toast(context, 'تعذر تحميل بيانات المصحف: $e');
+      return;
+    }
+    if (!context.mounted) return;
+    if (WirdStore.fitOf(plan, q, global) == WirdAyahFit.outside) {
+      final span = WirdStore.spanLabel(plan, q);
+      _toast(
+        context,
+        'الآية دي خارج نطاق "${plan.name}"${span.isEmpty ? '' : ' ($span)'}. مفيش حاجة اتسجلت.',
+      );
+      return;
+    }
+    await _applyPreview(context, plan, q, global);
+  }
+
   static void _toast(BuildContext context, String text) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -69,7 +95,16 @@ class WirdMark {
       return;
     }
     if (!context.mounted) return;
+    await _applyPreview(context, plan, q, global);
+  }
 
+  /// المعاينة والتأكيد (لو القفزة كبيرة) والحفظ والرسالة.
+  static Future<void> _applyPreview(
+    BuildContext context,
+    WirdPlan plan,
+    WirdQuran q,
+    int global,
+  ) async {
     var m = WirdStore.previewUntil(plan, q, global);
 
     if (m.needsConfirm) {
