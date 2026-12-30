@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rafiq/features/wird/data/wird_portions.dart';
 import 'package:rafiq/features/wird/data/wird_quran.dart';
 import 'package:rafiq/features/wird/data/wird_store.dart';
 
@@ -35,7 +36,8 @@ class _WirdPlanEditorState extends State<WirdPlanEditor> {
 
   _Method _method = _Method.pages;
   WirdKind _kind = WirdKind.read;
-  double _juz = 1;
+  WirdPortionUnit _portionUnit = WirdPortionUnit.juz;
+  int _portionCount = 1;
   int _startSurah = 1;
   int _endSurah = 1;
   int _wStartSurah = 1;
@@ -58,7 +60,18 @@ class _WirdPlanEditorState extends State<WirdPlanEditor> {
         _method = _Method.range;
       } else if (p.unit == WirdUnit.juz) {
         _method = _Method.juz;
-        _juz = p.juzAmount ?? 1;
+        final unit = p.portionUnit;
+        if (p.isPortioned && unit != null) {
+          _portionUnit = unit;
+          _portionCount = p.portionCount;
+        } else {
+          // خطة قديمة كانت بالجزء (0.5 / 1 / 2 / 3) — بنحولها لوحدة وكام وحدة.
+          final j = p.juzAmount ?? 1;
+          _portionUnit = j >= 1
+              ? WirdPortionUnit.juz
+              : (j >= 0.5 ? WirdPortionUnit.hizb : WirdPortionUnit.rub);
+          _portionCount = (j * 8 / _portionUnit.quarters).round().clamp(1, 30);
+        }
       } else {
         _method = _Method.pages;
         _pages.text = '${p.amount}';
@@ -116,7 +129,7 @@ class _WirdPlanEditorState extends State<WirdPlanEditor> {
         final n = int.tryParse(_pages.text.trim());
         return (n != null && n >= 1 && n <= 604) ? n : null;
       case _Method.juz:
-        return (_juz * 20).round();
+        return _firstPortion?.pages;
       case _Method.khatma:
         final d = int.tryParse(_khatmaDays.text.trim());
         return (d != null && d >= 1 && d <= 365) ? (wirdTotalPages / d).ceil() : null;
@@ -131,6 +144,17 @@ class _WirdPlanEditorState extends State<WirdPlanEditor> {
         final g2 = q.globalOf(_endSurah, a2);
         return g2 >= g1 ? g2 - g1 + 1 : null;
     }
+  }
+
+  /// أول نصيب من صفحة البداية بالربع/الحزب/الجزء اللي اتختاروا.
+  WirdPortion? get _firstPortion {
+    final start = _startPageValue;
+    if (start == null) return null;
+    return WirdPortions.first(
+      startPage: start,
+      unit: _portionUnit,
+      count: _portionCount,
+    );
   }
 
   /// الصفحة اللي الورد بيبدأ منها (من رقم الصفحة أو من سورة وآية).
@@ -167,16 +191,16 @@ class _WirdPlanEditorState extends State<WirdPlanEditor> {
   }
 
   Future<void> _save() async {
+    final startPage = _method == _Method.range ? 1 : _startPageValue;
+    if (startPage == null) {
+      _toast('راجع مكان بداية الورد (الصفحة أو الآية).');
+      return;
+    }
     final total = _amount;
     if (total == null) {
       _toast(_method == _Method.range
           ? 'راجع النطاق: الآيات لازم تكون موجودة في السورة، والنهاية بعد البداية.'
           : 'راجع الرقم اللي كتبته.');
-      return;
-    }
-    final startPage = _method == _Method.range ? 1 : _startPageValue;
-    if (startPage == null) {
-      _toast('راجع مكان بداية الورد (الصفحة أو الآية).');
       return;
     }
     final sessions = <WirdSession>[];
@@ -219,16 +243,22 @@ class _WirdPlanEditorState extends State<WirdPlanEditor> {
       case _Method.pages:
         plan
           ..unit = WirdUnit.pages
-          ..juzAmount = null;
+          ..juzAmount = null
+          ..portionUnit = null
+          ..portionCount = 0;
       case _Method.juz:
         plan
           ..unit = WirdUnit.juz
-          ..juzAmount = _juz;
+          ..juzAmount = _portionCount * _portionUnit.quarters / 8
+          ..portionUnit = _portionUnit
+          ..portionCount = _portionCount;
       case _Method.khatma:
         final days = int.parse(_khatmaDays.text.trim());
         plan
           ..unit = WirdUnit.pages
           ..juzAmount = null
+          ..portionUnit = null
+          ..portionCount = 0
           ..khatmaDays = days;
         plan.khatmaStart ??= WirdStore.todayKey();
       case _Method.range:
@@ -236,6 +266,8 @@ class _WirdPlanEditorState extends State<WirdPlanEditor> {
         plan
           ..unit = WirdUnit.range
           ..juzAmount = null
+          ..portionUnit = null
+          ..portionCount = 0
           ..rangeStart = q.globalOf(_startSurah, int.parse(_startAyah.text.trim()))
           ..rangeEnd = q.globalOf(_endSurah, int.parse(_endAyah.text.trim()));
     }
@@ -309,7 +341,7 @@ class _WirdPlanEditorState extends State<WirdPlanEditor> {
                           children: [
                             for (final e in const {
                               _Method.pages: 'بالصفحات',
-                              _Method.juz: 'بالأجزاء',
+                              _Method.juz: 'بالأجزاء والأرباع',
                               _Method.range: 'بالسور والآيات',
                               _Method.khatma: 'ختمة في مدة',
                             }.entries)
@@ -355,27 +387,7 @@ class _WirdPlanEditorState extends State<WirdPlanEditor> {
                           const SizedBox(height: 8),
                           _numberField(_pages, 'أو اكتب رقم (من 1 إلى 604)'),
                         ]),
-                      if (_method == _Method.juz)
-                        _section('مقدار الورد يوميًا', [
-                          Wrap(
-                            spacing: 8,
-                            children: [
-                              for (final e in const <(double, String)>[
-                                (0.5, 'نصف جزء'),
-                                (1.0, 'جزء'),
-                                (2.0, 'جزءان'),
-                                (3.0, '3 أجزاء'),
-                              ])
-                                ChoiceChip(
-                                  label: Text(e.$2),
-                                  selected: _juz == e.$1,
-                                  onSelected: (_) => setState(() => _juz = e.$1),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          const Text('الجزء بيتحسب 20 صفحة تقريبًا (604 ÷ 30).', style: TextStyle(fontSize: 12)),
-                        ]),
+                      if (_method == _Method.juz) _buildPortionPicker(),
                       if (_method == _Method.range)
                         _section('نطاق الآيات (بيتكرر كل يوم)', [
                           const Text('من'),
@@ -462,6 +474,75 @@ class _WirdPlanEditorState extends State<WirdPlanEditor> {
                   ),
       ),
     );
+  }
+
+  /// مقدار الورد يوميًا: ربع، ربعين، ثلاثة أرباع، حزب، جزء، وأي عدد تاني.
+  Widget _buildPortionPicker() {
+    final first = _firstPortion;
+    final name = WirdPortions.amountName(_portionUnit, _portionCount);
+    return _section('مقدار الورد يوميًا', [
+      Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          for (final (unit, n) in const <(WirdPortionUnit, int)>[
+            (WirdPortionUnit.rub, 1),
+            (WirdPortionUnit.rub, 2),
+            (WirdPortionUnit.rub, 3),
+            (WirdPortionUnit.hizb, 1),
+            (WirdPortionUnit.juz, 1),
+            (WirdPortionUnit.juz, 2),
+            (WirdPortionUnit.juz, 3),
+          ])
+            ChoiceChip(
+              label: Text(WirdPortions.amountName(unit, n)),
+              selected: _portionUnit == unit && _portionCount == n,
+              onSelected: (_) => setState(() {
+                _portionUnit = unit;
+                _portionCount = n;
+              }),
+            ),
+        ],
+      ),
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          for (final u in WirdPortionUnit.values)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 6),
+              child: ChoiceChip(
+                label: Text(u.label),
+                selected: _portionUnit == u,
+                onSelected: (_) => setState(() => _portionUnit = u),
+              ),
+            ),
+          const Spacer(),
+          IconButton(
+            tooltip: 'أقل',
+            onPressed: _portionCount > 1
+                ? () => setState(() => _portionCount--)
+                : null,
+            icon: const Icon(Icons.remove_circle_outline),
+          ),
+          Text('$_portionCount', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          IconButton(
+            tooltip: 'أكتر',
+            onPressed: _portionCount < 30
+                ? () => setState(() => _portionCount++)
+                : null,
+            icon: const Icon(Icons.add_circle_outline),
+          ),
+        ],
+      ),
+      const SizedBox(height: 6),
+      Text(
+        first == null
+            ? 'حدد مكان بداية الورد الأول، وبعدها بيظهر لك مقدار الورد بالصفحات.'
+            : 'الورد اليومي: $name — ${first.pages} صفحة (من صفحة ${first.startPage} إلى صفحة ${first.endPage}). '
+                'الأرباع والأحزاب والأجزاء على حدود المصحف نفسها، فطول اليوم بيتغيّر شوية من نصيب لنصيب.',
+        style: const TextStyle(fontSize: 12),
+      ),
+    ]);
   }
 
   List<Widget> _buildSessions(int? total) {

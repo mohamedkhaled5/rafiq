@@ -27,6 +27,43 @@ extension WirdKindX on WirdKind {
 /// طريقة تحديد الورد: صفحات، أجزاء، سور وآيات (نطاق).
 enum WirdUnit { pages, juz, range }
 
+/// وحدة مقدار الورد لما يكون بالأجزاء: ربع حزب، حزب، جزء.
+/// الأرباع والأحزاب والأجزاء على حدود المصحف نفسها (شوف WirdPortions).
+enum WirdPortionUnit { rub, hizb, juz }
+
+extension WirdPortionUnitX on WirdPortionUnit {
+  String get label {
+    switch (this) {
+      case WirdPortionUnit.rub:
+        return 'ربع';
+      case WirdPortionUnit.hizb:
+        return 'حزب';
+      case WirdPortionUnit.juz:
+        return 'جزء';
+    }
+  }
+
+  /// الوحدة دي كام ربع حزب (الحزب 4 أرباع، الجزء 8).
+  int get quarters {
+    switch (this) {
+      case WirdPortionUnit.rub:
+        return 1;
+      case WirdPortionUnit.hizb:
+        return 4;
+      case WirdPortionUnit.juz:
+        return 8;
+    }
+  }
+}
+
+WirdPortionUnit? wirdPortionUnitFromName(String? name) {
+  if (name == null) return null;
+  for (final u in WirdPortionUnit.values) {
+    if (u.name == name) return u;
+  }
+  return null;
+}
+
 class WirdSession {
   WirdSession({required this.label, required this.amount});
   String label;
@@ -91,6 +128,8 @@ class WirdPlan {
     this.cursor = 0,
     this.cursorDay,
     this.colorIndex = 4,
+    this.portionUnit,
+    this.portionCount = 0,
     this.scopeUnit = '',
     this.scopeFrom = 0,
     this.scopeTo = 0,
@@ -118,6 +157,12 @@ class WirdPlan {
 
   /// لو الوحدة أجزاء: عدد الأجزاء (0.5 أو 1 أو 2...) للعرض بس.
   double? juzAmount;
+
+  /// مقدار الورد بالربع/الحزب/الجزء (null = الخطة بالصفحات أو خطة قديمة).
+  WirdPortionUnit? portionUnit;
+
+  /// كام وحدة في اليوم (ربعين = 2، حزب = 1...).
+  int portionCount;
 
   /// نطاق الآيات (رقم الآية العام 1 إلى 6236) للوحدة range.
   int rangeStart;
@@ -184,6 +229,32 @@ class WirdPlan {
   bool get isKhatma => kind == WirdKind.khatma;
   String get unitWord => isRange ? 'آية' : 'صفحة';
 
+  /// الخطة مقسومة بالربع/الحزب/الجزء على حدود المصحف (مش صفحات متساوية).
+  bool get isPortioned =>
+      portionUnit != null && portionCount > 0 && unit == WirdUnit.juz;
+
+  /// اسم المقدار زي ما بيتعرض: ربع، ربعين، ثلاثة أرباع، حزب، جزء...
+  String get portionName {
+    final u = portionUnit;
+    if (u == null || portionCount < 1) return '';
+    final n = portionCount;
+    switch (u) {
+      case WirdPortionUnit.rub:
+        if (n == 1) return 'ربع';
+        if (n == 2) return 'ربعين';
+        if (n == 3) return 'ثلاثة أرباع';
+        return '$n أرباع';
+      case WirdPortionUnit.hizb:
+        if (n == 1) return 'حزب';
+        if (n == 2) return 'حزبين';
+        return '$n أحزاب';
+      case WirdPortionUnit.juz:
+        if (n == 1) return 'جزء';
+        if (n == 2) return 'جزءان';
+        return '$n أجزاء';
+    }
+  }
+
   /// الهدف اللي كان ساري في يوم معين.
   int targetFor(String day) {
     String? best;
@@ -214,6 +285,8 @@ class WirdPlan {
     'targets': targets,
     'createdOn': createdOn,
     'colorIndex': colorIndex,
+    'portionUnit': portionUnit?.name,
+    'portionCount': portionCount,
     'scopeUnit': scopeUnit,
     'scopeFrom': scopeFrom,
     'scopeTo': scopeTo,
@@ -262,6 +335,8 @@ class WirdPlan {
       targets: targets,
       createdOn: (j['createdOn'] as String?) ?? '2000-01-01',
       colorIndex: (j['colorIndex'] as int?) ?? 4,
+      portionUnit: wirdPortionUnitFromName(j['portionUnit'] as String?),
+      portionCount: (j['portionCount'] as int?) ?? 0,
       scopeUnit: (j['scopeUnit'] as String?) ?? '',
       scopeFrom: (j['scopeFrom'] as int?) ?? 0,
       scopeTo: (j['scopeTo'] as int?) ?? 0,

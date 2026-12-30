@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:rafiq/features/wird/data/khatma_math.dart';
+import 'package:rafiq/features/wird/data/wird_portions.dart';
 import 'package:rafiq/features/wird/data/wird_quran.dart';
 import 'package:rafiq/features/wird/data/wird_store.dart';
 import 'package:rafiq/features/wird/presentation/khatma_sheet.dart';
@@ -20,6 +21,25 @@ Future<WirdPlan?> showKhatmaCreateSheet(BuildContext context) {
 }
 
 enum _ScopeUnit { juz, pages, surah }
+
+/// مقدار الورد اليومي: صفحات، أو ربع/حزب/جزء من حدود المصحف.
+enum _DailyUnit { pages, rub, hizb, juz }
+
+extension on _DailyUnit {
+  String get label => switch (this) {
+    _DailyUnit.pages => 'صفحات',
+    _DailyUnit.rub => 'ربع',
+    _DailyUnit.hizb => 'حزب',
+    _DailyUnit.juz => 'جزء',
+  };
+
+  WirdPortionUnit? get portion => switch (this) {
+    _DailyUnit.pages => null,
+    _DailyUnit.rub => WirdPortionUnit.rub,
+    _DailyUnit.hizb => WirdPortionUnit.hizb,
+    _DailyUnit.juz => WirdPortionUnit.juz,
+  };
+}
 
 extension on _ScopeUnit {
   String get key => switch (this) {
@@ -61,6 +81,7 @@ class _KhatmaCreateSheetState extends State<KhatmaCreateSheet> {
   final TextEditingController _name = TextEditingController(text: 'ختمتي');
   final TextEditingController _daysField = TextEditingController();
   final TextEditingController _dailyField = TextEditingController();
+  final TextEditingController _countField = TextEditingController(text: '1');
 
   WirdQuran? _quran;
   String? _loadError;
@@ -71,6 +92,8 @@ class _KhatmaCreateSheetState extends State<KhatmaCreateSheet> {
   int _to = 30;
   int _days = 30;
   int _daily = 1;
+  _DailyUnit _dailyUnit = _DailyUnit.pages;
+  int _portionCount = 1;
   int _color = khatmaMarkColors.length - 1;
 
   @override
@@ -84,6 +107,7 @@ class _KhatmaCreateSheetState extends State<KhatmaCreateSheet> {
     _name.dispose();
     _daysField.dispose();
     _dailyField.dispose();
+    _countField.dispose();
     super.dispose();
   }
 
@@ -93,7 +117,7 @@ class _KhatmaCreateSheetState extends State<KhatmaCreateSheet> {
       if (!mounted) return;
       setState(() {
         _quran = q;
-        _syncFromDays();
+        _syncAmount();
       });
     } catch (e) {
       if (!mounted) return;
@@ -120,6 +144,55 @@ class _KhatmaCreateSheetState extends State<KhatmaCreateSheet> {
     if (q == null) return 0;
     final (a, b) = _pagesOfRange(q);
     return KhatmaMath.totalPages(a, b);
+  }
+
+  /// أنصبة الورد اليومي بالربع/الحزب/الجزء جوّه النطاق الحالي (فاضية للصفحات).
+  List<WirdPortion> _unitPortions() {
+    final q = _quran;
+    final unit = _dailyUnit.portion;
+    if (q == null || unit == null) return const <WirdPortion>[];
+    final (start, end) = _pagesOfRange(q);
+    if (end < start) return const <WirdPortion>[];
+    final out = <WirdPortion>[];
+    for (final portion in WirdPortions.sequence(
+      startPage: start,
+      unit: unit,
+      count: _portionCount,
+    )) {
+      if (portion.startPage > end) break;
+      out.add(
+        WirdPortion(
+          startPage: portion.startPage,
+          endPage: portion.endPage > end ? end : portion.endPage,
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// الورد اليومي بالربع/الحزب/الجزء: المدة والصفحات بيتحسبوا من الأنصبة.
+  void _syncFromUnit() {
+    final portions = _unitPortions();
+    if (portions.isEmpty) return;
+    _days = portions.length;
+    _daily = portions.first.pages;
+    _write(_daysField, '$_days');
+    _write(_dailyField, '$_daily');
+  }
+
+  void _syncAmount() {
+    if (_dailyUnit == _DailyUnit.pages) {
+      _syncFromDays();
+    } else {
+      _syncFromUnit();
+    }
+  }
+
+  void _setDailyUnit(_DailyUnit unit) {
+    setState(() {
+      _dailyUnit = unit;
+      _syncAmount();
+    });
   }
 
   /// المدة هي الأصل: نحسب منها الورد اليومي.
@@ -156,7 +229,7 @@ class _KhatmaCreateSheetState extends State<KhatmaCreateSheet> {
       _unit = unit;
       _from = 1;
       _to = unit.max;
-      _syncFromDays();
+      _syncAmount();
     });
   }
 
@@ -174,6 +247,15 @@ class _KhatmaCreateSheetState extends State<KhatmaCreateSheet> {
     final from = _from < _to ? _from : _to;
     final to = _from < _to ? _to : _from;
     final name = _name.text.trim().isEmpty ? 'ختمتي' : _name.text.trim();
+    final unit = _dailyUnit.portion;
+    final portions = unit == null ? const <WirdPortion>[] : _unitPortions();
+    if (unit != null && portions.isEmpty) {
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('النطاق مش صالح.')));
+      return;
+    }
     final plan = await WirdStore.createKhatma(
       name: name,
       colorIndex: _color,
@@ -182,8 +264,10 @@ class _KhatmaCreateSheetState extends State<KhatmaCreateSheet> {
       scopeTo: to,
       scopeStartPage: startPage,
       scopeEndPage: endPage,
-      dailyPages: _daily,
-      days: _days,
+      dailyPages: unit == null ? _daily : portions.first.pages,
+      days: unit == null ? _days : portions.length,
+      portionUnit: unit,
+      portionCount: unit == null ? 0 : _portionCount,
     );
     if (mounted) Navigator.pop(context, plan);
   }
@@ -279,6 +363,49 @@ class _KhatmaCreateSheetState extends State<KhatmaCreateSheet> {
                           ],
                         ),
                         const SizedBox(height: 18),
+                        Text(
+                          'مقدار الورد اليومي',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        _dailyUnitSegmented(theme),
+                        const SizedBox(height: 12),
+                        if (_dailyUnit != _DailyUnit.pages)
+                          _stepperRow(
+                            theme,
+                            label: 'كام ${_dailyUnit.label} في اليوم',
+                            controller: _countField,
+                            onMinus: () {
+                              if (_portionCount > 1) {
+                                setState(() {
+                                  _portionCount--;
+                                  _write(_countField, '$_portionCount');
+                                  _syncFromUnit();
+                                });
+                              }
+                            },
+                            onPlus: () {
+                              if (_portionCount < 30) {
+                                setState(() {
+                                  _portionCount++;
+                                  _write(_countField, '$_portionCount');
+                                  _syncFromUnit();
+                                });
+                              }
+                            },
+                            onChanged: (v) {
+                              final n = int.tryParse(v);
+                              if (n == null || n < 1) return;
+                              setState(() {
+                                _portionCount = n.clamp(1, 30);
+                                _write(_countField, '$_portionCount');
+                                _syncFromUnit();
+                              });
+                            },
+                          ),
+                        if (_dailyUnit == _DailyUnit.pages) ...[
                         _stepperRow(
                           theme,
                           label: 'المدة (الأيام)',
@@ -338,6 +465,7 @@ class _KhatmaCreateSheetState extends State<KhatmaCreateSheet> {
                             });
                           },
                         ),
+                        ],
                         const SizedBox(height: 14),
                         Container(
                           padding: const EdgeInsets.all(12),
@@ -346,8 +474,12 @@ class _KhatmaCreateSheetState extends State<KhatmaCreateSheet> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
-                            'كل يوم، من غير أيام راحة: $_totalPages صفحة على $_days يوم، '
-                            'يعني $_daily صفحة في اليوم.',
+                            _dailyUnit == _DailyUnit.pages
+                                ? 'كل يوم، من غير أيام راحة: $_totalPages صفحة على $_days يوم، '
+                                      'يعني $_daily صفحة في اليوم.'
+                                : 'كل يوم، من غير أيام راحة: $_totalPages صفحة على $_days يوم، '
+                                      'يعني ${WirdPortions.amountName(_dailyUnit.portion!, _portionCount)} في اليوم '
+                                      '(أول نصيب $_daily صفحة).',
                             style: theme.textTheme.bodyMedium,
                           ),
                         ),
@@ -450,6 +582,43 @@ class _KhatmaCreateSheetState extends State<KhatmaCreateSheet> {
     ),
   );
 
+  Widget _dailyUnitSegmented(ThemeData theme) => Container(
+    decoration: BoxDecoration(
+      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    padding: const EdgeInsets.all(4),
+    child: Row(
+      children: [
+        for (final u in _DailyUnit.values)
+          Expanded(
+            child: GestureDetector(
+              onTap: () => _setDailyUnit(u),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: _dailyUnit == u
+                      ? theme.colorScheme.primary
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  u.label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: _dailyUnit == u
+                        ? theme.colorScheme.onPrimary
+                        : theme.colorScheme.onSurface,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
   Widget _rangeSlider(ThemeData theme) {
     final max = _unit.max.toDouble();
     final from = (_from < _to ? _from : _to).toDouble().clamp(1.0, max).toDouble();
@@ -466,7 +635,7 @@ class _KhatmaCreateSheetState extends State<KhatmaCreateSheet> {
             setState(() {
               _from = v.start.round();
               _to = v.end.round();
-              _syncFromDays();
+              _syncAmount();
             });
           },
         ),

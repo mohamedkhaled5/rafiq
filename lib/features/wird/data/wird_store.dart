@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:rafiq/features/wird/data/khatma_math.dart';
 import 'package:rafiq/features/wird/data/wird_hooks.dart';
 import 'package:rafiq/features/wird/data/wird_models.dart';
+import 'package:rafiq/features/wird/data/wird_portions.dart';
 import 'package:rafiq/features/wird/data/wird_quran.dart';
 
 export 'package:rafiq/features/wird/data/wird_models.dart';
@@ -197,7 +198,8 @@ class WirdStore {
     final data = await load();
     final i = data.plans.indexWhere((p) => p.id == plan.id);
     // الهدف الجديد يسري من النهارده، وأيام زمان تفضل بهدفها القديم.
-    plan.targets[todayKey()] = plan.amount;
+    final target = _todayTargetOf(plan);
+    plan.targets[todayKey()] = target > 0 ? target : plan.amount;
     if (i >= 0) {
       data.plans[i] = plan;
     } else {
@@ -246,32 +248,93 @@ class WirdStore {
   }
 
   /// مدة الختمة بالأيام.
-  static int daysTotalOf(WirdPlan p) =>
-      p.durationDays ??
-      KhatmaMath.daysForDailyPages(totalPagesOf(p), dailyPagesOf(p));
+  static int daysTotalOf(WirdPlan p) {
+    final custom = customPortions(p);
+    if (custom != null && custom.isNotEmpty) return custom.length;
+    return p.durationDays ??
+        KhatmaMath.daysForDailyPages(totalPagesOf(p), dailyPagesOf(p));
+  }
 
-  static KhatmaPortion portionFor(WirdPlan p, int index) =>
-      KhatmaMath.portionOnDay(
-        startPage: p.scopeStartPage,
-        endPage: p.scopeEndPage,
-        dailyPages: dailyPagesOf(p),
-        dayIndex: index,
+  /// أنصبة الختمة لما الورد اليومي بالربع/الحزب/الجزء: كل نصيب وحدة كاملة من
+  /// حدود المصحف (الأرباع والأحزاب والأجزاء مش بطول واحد)، مقصوصة على نطاق
+  /// الختمة. null لو الورد اليومي بالصفحات.
+  static List<KhatmaPortion>? customPortions(WirdPlan p) {
+    final unit = p.portionUnit;
+    if (!p.hasScope || unit == null || p.portionCount < 1) return null;
+    final out = <KhatmaPortion>[];
+    for (final portion in WirdPortions.sequence(
+      startPage: p.scopeStartPage,
+      unit: unit,
+      count: p.portionCount,
+    )) {
+      if (portion.startPage > p.scopeEndPage) break;
+      out.add(
+        KhatmaPortion(
+          dayIndex: out.length,
+          startPage: portion.startPage,
+          endPage: portion.endPage > p.scopeEndPage
+              ? p.scopeEndPage
+              : portion.endPage,
+          isEmpty: false,
+        ),
       );
+    }
+    return out;
+  }
+
+  static KhatmaPortion portionFor(WirdPlan p, int index) {
+    final custom = customPortions(p);
+    if (custom != null) {
+      if (index >= 0 && index < custom.length) return custom[index];
+      return KhatmaPortion(
+        dayIndex: index < 0 ? 0 : index,
+        startPage: p.scopeEndPage,
+        endPage: p.scopeEndPage,
+        isEmpty: true,
+      );
+    }
+    return KhatmaMath.portionOnDay(
+      startPage: p.scopeStartPage,
+      endPage: p.scopeEndPage,
+      dailyPages: dailyPagesOf(p),
+      dayIndex: index,
+    );
+  }
 
   static KhatmaPortion todayPortion(WirdPlan p) => portionFor(p, dayIndex(p));
 
   /// عدد أنصبة الختمة كلها.
-  static int portionsTotalOf(WirdPlan p) => KhatmaMath.portionsCount(
-    startPage: p.scopeStartPage,
-    endPage: p.scopeEndPage,
-    dailyPages: dailyPagesOf(p),
-  );
+  static int portionsTotalOf(WirdPlan p) {
+    final custom = customPortions(p);
+    if (custom != null) return custom.length;
+    return KhatmaMath.portionsCount(
+      startPage: p.scopeStartPage,
+      endPage: p.scopeEndPage,
+      dailyPages: dailyPagesOf(p),
+    );
+  }
 
   /// عدد الأنصبة اللي اتقفلت كاملة من أول النطاق، وده كمان رقم النصيب اللي
   /// المستخدم واقف عنده دلوقتي (0 = أول نصيب، والعدد الكلي = خلص النطاق).
   /// بيتحسب من أول صفحة لسه ما اتقرأتش، فهو بيمشي ورا القراءة فعلًا مش
   /// ورا تاريخ النهارده: لو قرأ نصيبين في يوم واحد، بيرجع 2.
   static int completedPortionsOf(WirdPlan p) {
+    final custom = customPortions(p);
+    if (custom != null) {
+      var n = 0;
+      for (final portion in custom) {
+        var all = true;
+        for (var pg = portion.startPage; pg <= portion.endPage; pg++) {
+          if (!p.khatmaRead.contains(pg)) {
+            all = false;
+            break;
+          }
+        }
+        if (!all) break;
+        n++;
+      }
+      return n;
+    }
     final total = portionsTotalOf(p);
     if (total <= 0) return 0;
     final first = positionPage(p);
@@ -458,8 +521,23 @@ class WirdStore {
 
   /// عدد الأيام اللي نصيبها اتقرأ كامل.
   static int completedDaysOf(WirdPlan p) {
+    final custom = customPortions(p);
     final lastDay = daysTotalOf(p) - 1;
     final upto = dayIndex(p) < lastDay ? dayIndex(p) : lastDay;
+    if (custom != null) {
+      var n = 0;
+      for (var i = 0; i <= upto && i < custom.length; i++) {
+        var all = true;
+        for (var pg = custom[i].startPage; pg <= custom[i].endPage; pg++) {
+          if (!p.khatmaRead.contains(pg)) {
+            all = false;
+            break;
+          }
+        }
+        if (all) n++;
+      }
+      return n;
+    }
     return KhatmaMath.completedDays(
       startPage: p.scopeStartPage,
       endPage: p.scopeEndPage,
@@ -495,6 +573,8 @@ class WirdStore {
     required int scopeEndPage,
     required int dailyPages,
     required int days,
+    WirdPortionUnit? portionUnit,
+    int portionCount = 0,
   }) async {
     final total = KhatmaMath.totalPages(scopeStartPage, scopeEndPage);
     final daily = total <= 0
@@ -511,6 +591,8 @@ class WirdStore {
       khatmaDays: days,
       khatmaStart: todayKey(),
       colorIndex: colorIndex,
+      portionUnit: portionUnit,
+      portionCount: portionCount,
       scopeUnit: scopeUnit,
       scopeFrom: scopeFrom,
       scopeTo: scopeTo,
@@ -588,17 +670,38 @@ class WirdStore {
   }
 
   /// رقم النصيب اللي فيه الصفحة [page].
-  static int portionIndexOfPage(WirdPlan p, int page) => KhatmaMath.portionIndexOf(
-    startPage: p.scopeStartPage,
-    dailyPages: dailyPagesOf(p),
-    page: page,
-  );
+  static int portionIndexOfPage(WirdPlan p, int page) {
+    final custom = customPortions(p);
+    if (custom != null) {
+      for (var i = 0; i < custom.length; i++) {
+        if (page <= custom[i].endPage) return i;
+      }
+      return custom.isEmpty ? 0 : custom.length - 1;
+    }
+    return KhatmaMath.portionIndexOf(
+      startPage: p.scopeStartPage,
+      dailyPages: dailyPagesOf(p),
+      page: page,
+    );
+  }
+
+  /// نصيب النهارده بالصفحات: للخطة المقسومة بالربع/الحزب/الجزء بناخد طول
+  /// النصيب اللي واقف عليه دلوقتي (بيتغيّر من ربع لربع).
+  static int _todayTargetOf(WirdPlan p) =>
+      p.isPortioned ? currentBlock(p).length : p.amount;
+
+  /// نصيب النهارده بالصفحات.
+  static int todayPortionPages(WirdPlan p) => _todayTargetOf(p);
 
   /// الهدف اللي كان ساري في يوم معين (للختمة: نصيب اليوم ده بالصفحات).
   static int targetForDay(WirdPlan p, String day) {
     if (p.hasScope) {
       final portion = portionFor(p, dayIndexOf(p, day));
       return portion.pages;
+    }
+    if (p.isPortioned && day == todayKey()) {
+      final n = currentBlock(p).length;
+      if (n > 0) return n;
     }
     return p.targetFor(day);
   }
@@ -688,6 +791,17 @@ class WirdStore {
 
   static int pageAt(WirdPlan p, int i) => ((p.startPage - 1 + i) % wirdTotalPages) + 1;
 
+  /// أنصبة الخطة المقسومة بالربع/الحزب/الجزء (فاضية لغيرها).
+  static List<WirdPortion> portionsOf(WirdPlan p) {
+    final unit = p.portionUnit;
+    if (unit == null || !p.isPortioned) return const <WirdPortion>[];
+    return WirdPortions.sequence(
+      startPage: p.startPage,
+      unit: unit,
+      count: p.portionCount,
+    );
+  }
+
   /// صفحات الكتلة الحالية بالترتيب: أول كتلة فيها صفحة لسه ما اتسجلتش.
   /// فاضية لو الورد كله اتسجل (أو لو الخطة نطاق آيات).
   static List<int> currentBlock(WirdPlan p) {
@@ -699,6 +813,14 @@ class WirdStore {
       return [for (var pg = portion.startPage; pg <= portion.endPage; pg++) pg];
     }
     final n = p.amount < 1 ? 1 : p.amount;
+    if (p.isPortioned) {
+      for (final portion in portionsOf(p)) {
+        for (final pg in portion.pageList) {
+          if (!p.khatmaRead.contains(pg)) return portion.pageList;
+        }
+      }
+      return const <int>[];
+    }
     for (var lo = 0; lo < wirdTotalPages; lo += n) {
       final hi = (lo + n - 1) < wirdTotalPages - 1 ? lo + n - 1 : wirdTotalPages - 1;
       var pending = false;
@@ -802,6 +924,7 @@ class WirdStore {
   static Future<void> applyMark(WirdPlan p, WirdMarkPreview m) async {
     final data = await load();
     final key = todayKey();
+    final target = _todayTargetOf(p);
     final set = p.log.putIfAbsent(key, () => <int>{});
     set.addAll(m.items);
     if (!p.isRange) p.khatmaRead.addAll(m.items);
@@ -809,7 +932,7 @@ class WirdStore {
       p.cursor = m.cursor;
       p.cursorDay = key;
     }
-    p.targets.putIfAbsent(key, () => p.amount);
+    p.targets.putIfAbsent(key, () => target > 0 ? target : p.amount);
     data.lastPlanId = p.id;
     await save(data);
   }
@@ -821,6 +944,7 @@ class WirdStore {
     final b = from < to ? to : from;
     final data = await load();
     final key = todayKey();
+    final target = _todayTargetOf(p);
     final set = p.log.putIfAbsent(key, () => <int>{});
     var added = 0;
     for (var pg = a; pg <= b; pg++) {
@@ -828,7 +952,7 @@ class WirdStore {
       if (set.add(pg)) added++;
       p.khatmaRead.add(pg);
     }
-    p.targets.putIfAbsent(key, () => p.amount);
+    p.targets.putIfAbsent(key, () => target > 0 ? target : p.amount);
     data.lastPlanId = p.id;
     await save(data);
     return added;

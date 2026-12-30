@@ -524,6 +524,11 @@ class _KhatmaCard extends StatelessWidget {
                           'بدأت ${khatmaDateLabel(plan.startedOn ?? plan.createdOn)}',
                           style: theme.textTheme.bodySmall,
                         ),
+                      if (plan.portionUnit != null)
+                        Text(
+                          '${plan.portionName} في اليوم',
+                          style: theme.textTheme.bodySmall,
+                        ),
                     ],
                   ),
                 ),
