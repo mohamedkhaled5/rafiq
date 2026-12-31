@@ -3,6 +3,7 @@
 // نص الآية بيتعرض زي ما هو من غير أي تعديل.
 
 import 'package:flutter/material.dart';
+import 'package:rafiq/core/theme/rafiq_theme.dart';
 import 'package:rafiq/features/mushaf/presentation/tafsir_screen.dart';
 import 'package:rafiq/features/quran/data/offline_quran_data.dart';
 import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
@@ -216,7 +217,10 @@ class _AyahCardState extends State<_AyahCard> {
                   ),
                   Text(
                     plan.kind.label,
-                    style: const TextStyle(fontSize: 10, color: Colors.black54),
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
@@ -235,11 +239,14 @@ class _AyahCardState extends State<_AyahCard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Padding(
-          padding: EdgeInsets.only(top: 10, bottom: 6),
+        Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 6),
           child: Text(
             'دوس على وردك علشان تسجّل إنك قريت لحد الآية دي.',
-            style: TextStyle(fontSize: 11, color: Colors.black54),
+            style: TextStyle(
+              fontSize: 11,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
         SingleChildScrollView(
@@ -259,7 +266,10 @@ class _AyahCardState extends State<_AyahCard> {
             padding: const EdgeInsets.only(top: 8),
             child: Text(
               _chipNote!,
-              style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.error,
+              ),
             ),
           ),
       ],
@@ -270,6 +280,8 @@ class _AyahCardState extends State<_AyahCard> {
     final a = widget.quran.ayahs[index];
     final words = a.text.split(' ');
     final isCurrent = a.number == _global;
+    // آية صغيرة على ورق المصحف: نفس ورق وحبر الصفحة اللي المستخدم اختارها.
+    final rc = RafiqColors.of(context);
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Wrap(
@@ -285,17 +297,19 @@ class _AyahCardState extends State<_AyahCard> {
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 decoration: BoxDecoration(
                   color: (isCurrent && i + 1 == _word)
-                      ? const Color(0xFFF6C445)
+                      ? rc.searchHighlight
                       : null,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
                   words[i],
                   textDirection: TextDirection.rtl,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 25,
                     height: 1.9,
-                    color: Colors.black87,
+                    color: (isCurrent && i + 1 == _word)
+                        ? rc.onSearchHighlight
+                        : rc.pageInk,
                   ),
                 ),
               ),
@@ -317,7 +331,7 @@ class _AyahCardState extends State<_AyahCard> {
             border: Border(
               bottom: BorderSide(
                 width: 3,
-                color: on ? color : Colors.black12,
+                color: on ? color : Theme.of(context).colorScheme.outlineVariant,
               ),
             ),
           ),
@@ -433,9 +447,12 @@ class _AyahCardState extends State<_AyahCard> {
           ));
         }
         spans.add(
-          const TextSpan(
+          TextSpan(
             text: 'المحتوى من مركز تفسير للدراسات القرآنية - مصحف سورة.',
-            style: TextStyle(fontSize: 12, color: Colors.black54),
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         );
         return SelectableText.rich(
@@ -450,6 +467,7 @@ class _AyahCardState extends State<_AyahCard> {
   Widget build(BuildContext context) {
     final a = _ayah;
     final maxH = MediaQuery.of(context).size.height * 0.92;
+    final rc = RafiqColors.of(context);
     return Directionality(
       textDirection: TextDirection.rtl,
       child: SafeArea(
@@ -470,7 +488,7 @@ class _AyahCardState extends State<_AyahCard> {
                   height: 150,
                   margin: const EdgeInsets.only(top: 8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF4EFE0),
+                    color: rc.pagePaper,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: PageView.builder(
@@ -488,12 +506,15 @@ class _AyahCardState extends State<_AyahCard> {
                     itemBuilder: (_, i) => _ayahPage(i),
                   ),
                 ),
-                const Padding(
-                  padding: EdgeInsets.only(top: 2),
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
                   child: Text(
                     'اسحب يمين وشمال للآية اللي قبلها وبعدها. اضغط على أي كلمة لاختيارها.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11, color: Colors.black54),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
                 Row(
@@ -509,7 +530,9 @@ class _AyahCardState extends State<_AyahCard> {
                   margin: const EdgeInsets.only(top: 8),
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    border: Border.all(color: Colors.black26),
+                    border: Border.all(
+                      color: Theme.of(context).colorScheme.outline,
+                    ),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Scrollbar(

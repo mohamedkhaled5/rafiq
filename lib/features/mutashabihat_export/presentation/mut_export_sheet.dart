@@ -175,21 +175,27 @@ class _MutExportSheetState extends State<_MutExportSheet> {
                             : (v) => setState(() => _ayahStyle = v ?? MutAyahStyle.text),
                       ),
                       if (_format == MutExportFormat.docx)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 6),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
                           child: Text(
                             'شكل صفحة المصحف في PDF بس، والـWord بيفضل نص قابل للتعديل.',
                             textDirection: TextDirection.rtl,
-                            style: TextStyle(fontSize: 12, color: Colors.black54),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       if (_ayahStyle == MutAyahStyle.mushafPage)
-                        const Padding(
-                          padding: EdgeInsets.only(top: 6),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
                           child: Text(
                             'كل آية بتتطلع صورة من صفحة المصحف زي ما هي، فحجم الملف بيكبر. مناسب لمجموعة أو اتنين.',
                             textDirection: TextDirection.rtl,
-                            style: TextStyle(fontSize: 12, color: Colors.black54),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
                     ],

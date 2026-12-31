@@ -291,11 +291,15 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: Colors.lightBlue.shade100,
+        color: Theme.of(context).colorScheme.secondaryContainer,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(children: [
-        const Icon(Icons.repeat, size: 18, color: Colors.blue),
+        Icon(
+          Icons.repeat,
+          size: 18,
+          color: Theme.of(context).colorScheme.primary,
+        ),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
@@ -318,7 +322,7 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: Colors.amber.shade100,
+        color: Theme.of(context).colorScheme.tertiaryContainer,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(children: [
@@ -385,7 +389,10 @@ class _ExamPreviewScreenState extends ConsumerState<ExamPreviewScreen> {
                     child: Text(
                       'السؤال ${q.order}: مكرر في ${_repeatsIn(q).length > 1 ? 'النماذج' : 'النموذج'} ${_repeatsIn(q).join('، ')}',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Colors.blue.shade800),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
                     ),
                   ),
           ],

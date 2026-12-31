@@ -666,7 +666,7 @@ class _KhatmaCard extends StatelessWidget {
     required int behind,
   }) {
     final isLate = behind > 0;
-    final color = isLate ? theme.colorScheme.error : const Color(0xFF1F6F5C);
+    final color = isLate ? theme.colorScheme.error : theme.colorScheme.primary;
     final lines = <String>[];
     if (isLate) {
       lines.add(khatmaLateLabel(behind));

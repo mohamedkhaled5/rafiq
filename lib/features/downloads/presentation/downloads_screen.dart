@@ -291,7 +291,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                     : queued
                         ? const Icon(Icons.schedule)
                         : have
-                            ? const Icon(Icons.check_circle, color: Colors.green)
+                            ? Icon(
+                                Icons.check_circle,
+                                color: Theme.of(context).colorScheme.primary,
+                              )
                             : null,
               );
             },
@@ -437,7 +440,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
               } else if (queued) {
                 trailing = const Icon(Icons.schedule);
               } else if (st != null && st.done) {
-                trailing = const Icon(Icons.check_circle, color: Colors.green);
+                trailing = Icon(
+                  Icons.check_circle,
+                  color: Theme.of(context).colorScheme.primary,
+                );
               } else if (st != null && st.partial) {
                 trailing = const Icon(Icons.pause_circle_outline);
               }

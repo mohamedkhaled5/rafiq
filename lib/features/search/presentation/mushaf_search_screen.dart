@@ -1,3 +1,4 @@
+import 'package:rafiq/core/theme/rafiq_theme.dart';
 import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -56,7 +57,24 @@ class _MushafSearchScreenState extends ConsumerState<MushafSearchScreen> {
 
   List<InlineSpan> _highlightAyah(MushafSearchHit hit) {
     final words = hit.text.split(' ');
-    return [for (var i = 0; i < words.length; i++) ...[if (i > 0) const TextSpan(text: ' '), TextSpan(text: words[i], style: (i >= hit.wordNumber - 1 && i < hit.wordNumber - 1 + hit.matchLength) ? const TextStyle(backgroundColor: Color(0xFFFFE082), color: Colors.black87, fontWeight: FontWeight.bold) : null)]];
+    final rc = RafiqColors.of(context);
+    return [
+      for (var i = 0; i < words.length; i++) ...[
+        if (i > 0) const TextSpan(text: ' '),
+        TextSpan(
+          text: words[i],
+          style:
+              (i >= hit.wordNumber - 1 &&
+                  i < hit.wordNumber - 1 + hit.matchLength)
+              ? TextStyle(
+                  backgroundColor: rc.searchHighlight,
+                  color: rc.onSearchHighlight,
+                  fontWeight: FontWeight.bold,
+                )
+              : null,
+        ),
+      ],
+    ];
   }
 
   @override

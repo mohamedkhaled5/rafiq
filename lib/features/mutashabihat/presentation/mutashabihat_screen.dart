@@ -1,3 +1,4 @@
+import 'package:rafiq/core/theme/rafiq_theme.dart';
 import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -295,7 +296,11 @@ class _MutashabihatScreenState extends ConsumerState<MutashabihatScreen> {
         TextSpan(
           text: parts[i],
           style: (i >= from && i < from + g.length)
-              ? const TextStyle(backgroundColor: Color(0xFFFFE082), color: Colors.black87, fontWeight: FontWeight.bold)
+              ? TextStyle(
+                  backgroundColor: RafiqColors.of(context).searchHighlight,
+                  color: RafiqColors.of(context).onSearchHighlight,
+                  fontWeight: FontWeight.bold,
+                )
               : null,
         ),
       ],

@@ -47,7 +47,7 @@ ExportProgress showExportProgress(BuildContext context) {
           title: const Text('بيتصدّر…', textDirection: TextDirection.rtl),
           content: ValueListenableBuilder<ExportStep>(
             valueListenable: progress.step,
-            builder: (_, step, _) => Column(
+            builder: (ctx, step, _) => Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -55,10 +55,13 @@ ExportProgress showExportProgress(BuildContext context) {
                 const SizedBox(height: 14),
                 LinearProgressIndicator(value: step.value),
                 const SizedBox(height: 12),
-                const Text(
+                Text(
                   'سيب التطبيق مفتوح لحد ما يخلص، وبعدها هتطلع شاشة المشاركة.',
                   textDirection: TextDirection.rtl,
-                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),

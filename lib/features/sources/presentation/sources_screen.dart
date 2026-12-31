@@ -100,7 +100,9 @@ title: const Text('المصادر'), centerTitle: true),
                   dense: true,
                   leading: Icon(
                     ready ? Icons.check_circle : Icons.info_outline,
-                    color: ready ? Colors.green : null,
+                    color: ready
+                        ? Theme.of(context).colorScheme.primary
+                        : null,
                   ),
                   title: Text(ready ? 'جاهز على الجهاز' : 'حالة الإعراب والتجويد'),
                   subtitle: Text(status),

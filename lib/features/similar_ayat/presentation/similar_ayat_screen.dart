@@ -2,6 +2,7 @@
 // من غير ما تغيّر أي نص. المحرك القديم (العبارات المكررة 100%) شغال زي ما هو
 // في شاشة تانية ومحرك تاني.
 
+import 'package:rafiq/core/theme/rafiq_theme.dart';
 import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -364,17 +365,19 @@ class _SimilarAyatScreenState extends ConsumerState<SimilarAyatScreen> {
   );
 
   TextStyle? _markStyle(WordMark mark) {
+    final scheme = Theme.of(context).colorScheme;
+    final rc = RafiqColors.of(context);
     switch (mark) {
       case WordMark.changed:
-        return const TextStyle(
-          backgroundColor: Color(0xFFFFE082),
-          color: Colors.black87,
+        return TextStyle(
+          backgroundColor: rc.searchHighlight,
+          color: rc.onSearchHighlight,
           fontWeight: FontWeight.bold,
         );
       case WordMark.extra:
-        return const TextStyle(
-          backgroundColor: Color(0xFFFFCDD2),
-          color: Colors.black87,
+        return TextStyle(
+          backgroundColor: scheme.errorContainer,
+          color: scheme.onErrorContainer,
         );
       case WordMark.same:
         return null;

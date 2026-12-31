@@ -1,6 +1,7 @@
 // البحث بدون نت في التفسير (المحمّل) وفي معاني الكلمات.
 // بيرجّع رقم الصفحة للمصحف لما تضغط على نتيجة. مفيش أي تعديل على الآيات.
 
+import 'package:rafiq/core/theme/rafiq_theme.dart';
 import 'package:rafiq/core/help/help_button.dart';
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
@@ -37,7 +38,13 @@ class TextSearchScreen extends StatelessWidget {
 }
 
 /// يعمل تظليل للجزء المطابق جوه النص الأصلي (النص نفسه ما بيتغيرش).
-List<InlineSpan> _highlight(String original, String query, TextStyle base) {
+List<InlineSpan> _highlight(
+  String original,
+  String query,
+  TextStyle base, {
+  Color markBackground = const Color(0x55FFC107),
+  Color? markInk,
+}) {
   final q = ArabicNorm.plain(query).trim();
   if (q.isEmpty) return [TextSpan(text: original, style: base)];
   final n = ArabicNorm.full(original);
@@ -52,7 +59,8 @@ List<InlineSpan> _highlight(String original, String query, TextStyle base) {
       text: original.substring(from, to),
       style: base.copyWith(
         fontWeight: FontWeight.bold,
-        backgroundColor: const Color(0x55FFC107),
+        backgroundColor: markBackground,
+        color: markInk,
       ),
     ),
     TextSpan(text: original.substring(to), style: base),
@@ -197,6 +205,9 @@ class _MeaningsTabState extends State<_MeaningsTab>
                             h.phrase,
                             _query,
                             base.copyWith(fontSize: 18),
+                            markBackground: RafiqColors.of(context)
+                                .searchHighlight,
+                            markInk: RafiqColors.of(context).onSearchHighlight,
                           ),
                         ),
                         textDirection: TextDirection.rtl,
@@ -208,12 +219,18 @@ class _MeaningsTabState extends State<_MeaningsTab>
                               h.meaning,
                               h.inPhrase ? '' : _query,
                               base,
+                              markBackground: RafiqColors.of(context)
+                                  .searchHighlight,
+                              markInk: RafiqColors.of(context)
+                                  .onSearchHighlight,
                             ),
                             TextSpan(
                               text: '\n${ref(h.global)}  •  ${h.book}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.grey,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
                               ),
                             ),
                           ],
@@ -305,7 +322,9 @@ class _TafsirTabState extends State<_TafsirTab> with _AyahLookup<_TafsirTab> {
               Text(a.text, style: const TextStyle(fontSize: 20, height: 1.9)),
               Text(
                 '${ref(global)}  •  ${t.name}',
-                style: const TextStyle(color: Colors.grey),
+                style: TextStyle(
+                  color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                ),
               ),
               const Divider(),
               SelectableText.rich(
@@ -314,6 +333,8 @@ class _TafsirTabState extends State<_TafsirTab> with _AyahLookup<_TafsirTab> {
                     text,
                     _query,
                     const TextStyle(fontSize: 17, height: 1.9),
+                    markBackground: RafiqColors.of(ctx).searchHighlight,
+                    markInk: RafiqColors.of(ctx).onSearchHighlight,
                   ),
                 ),
               ),

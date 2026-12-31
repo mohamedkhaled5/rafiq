@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:rafiq/core/help/help_button.dart';
+import 'package:rafiq/core/theme/rafiq_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -225,6 +226,8 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
         _currentPage = target;
         _loading = false;
         _error = null;
+        // صفحة جديدة: ألوان الزخرفة لازم تتطبق عليها من أول فريم.
+        _appliedPageThemeKey = null;
         // هوتلات تظليل الورد بتاعة الصفحة القديمة مالهاش لازمة هنا.
         _wirdHighlightHandles = const <int>[];
       });
@@ -249,6 +252,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
         if (_currentPage != target) return;
         // فيه انتقال لصفحة نتيجة تانية لسه مستني: التلوين يروح معاها.
         if (_pendingSearchPage != null && _pendingSearchPage != target) return;
+        _applyPageTheme();
         _applyAudioHighlight(target);
         _applyPendingSearchHighlight();
         _applyWirdHighlight();
@@ -321,29 +325,32 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
     return result;
   }
 
-  static const QvpHighlightStyle _searchHighlightStyle = QvpHighlightStyle(
-    mode: 'both',
-    ink: 0x17251DFF,
-    band: 0xFFFFD54FFF,
-    ms: 180,
-  );
+  /// تظليل البحث: الكلمة بلون حبرها على تظليل البحث.
+  QvpHighlightStyle _searchHighlightStyle(RafiqColors rc) =>
+      QvpHighlightStyle(
+        mode: 'both',
+        ink: QvpColor.fromColor(rc.onSearchHighlight),
+        band: QvpColor.fromColor(rc.searchHighlight),
+        ms: 180,
+      );
 
-  static const QvpHighlightStyle _audioHighlightStyle = QvpHighlightStyle(
+  QvpHighlightStyle _audioHighlightStyle(RafiqColors rc) => QvpHighlightStyle(
     mode: 'band',
-    band: 0xFFFFD76AFF,
+    band: QvpColor.fromColor(rc.audioHighlight),
     ms: 160,
     padX: 0.10,
     padY: 0.04,
   );
 
   /// أطراف الورد الحالي (أول آية وآخر آية في النصيب) — أخضر فاتح.
-  static const QvpHighlightStyle _wirdEdgeHighlightStyle = QvpHighlightStyle(
-    mode: 'band',
-    band: 0xA5D6A7FF,
-    ms: 160,
-    padX: 0.10,
-    padY: 0.04,
-  );
+  QvpHighlightStyle _wirdEdgeHighlightStyle(RafiqColors rc) =>
+      QvpHighlightStyle(
+        mode: 'band',
+        band: QvpColor.fromColor(rc.wirdHighlight),
+        ms: 160,
+        padX: 0.10,
+        padY: 0.04,
+      );
 
   /// يظلل أطراف الورد الحالي (أول آية وآخر آية في النصيب) على الصفحة دي.
   /// بيشيل تظليل الورد القديم بس، وسايب تظليل الصوت والبحث زي ما هو.
@@ -356,11 +363,12 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
     _wirdHighlightHandles = const <int>[];
     if (_wirdEdges.isEmpty) return;
     final page = _currentPage;
+    final rc = RafiqColors.of(context);
     final handles = <int>[];
     for (final global in _wirdEdges) {
       final (surah, ayah) = _surahAyahFromGlobal(global);
       if (_atlas?.pageOf(surah, ayah) != page) continue;
-      handles.add(qvp.highlight('$surah:$ayah', _wirdEdgeHighlightStyle));
+      handles.add(qvp.highlight('$surah:$ayah', _wirdEdgeHighlightStyle(rc)));
     }
     _wirdHighlightHandles = handles;
   }
@@ -383,7 +391,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
     final parts = pendingKey.split(':').map(int.parse).toList();
     final wordIdx = _searchWordIndexes(parts, _pendingSearchLen);
     if (wordIdx.isEmpty) return;
-    qvp.highlight(T.words(wordIdx), _searchHighlightStyle);
+    qvp.highlight(T.words(wordIdx), _searchHighlightStyle(RafiqColors.of(context)));
   }
 
   /// يلوّن آية الصوت لو الصفحة دي هي صفحتها.
@@ -394,7 +402,61 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
     final ayah = _audioAyah;
     if (surah == null || ayah == null) return;
     if (_atlas?.pageOf(surah, ayah) != page) return;
-    qvp.highlight('$surah:$ayah', _audioHighlightStyle);
+    qvp.highlight('$surah:$ayah', _audioHighlightStyle(RafiqColors.of(context)));
+  }
+
+  /// مفتاح ألوان الصفحة اللي اتطبقت على الصفحة المعروضة دلوقتي.
+  String? _appliedPageThemeKey;
+
+  String _pageThemeKey(RafiqColors rc) =>
+      '${rc.pageInk.toARGB32()}|${rc.pageOrnament.toARGB32()}';
+
+  /// الصفحة نفسها: الحبر بيتغيّر من [QvpPageView]، والزخرفة (دواير أرقام
+  /// الآيات وأرقامها، وعناوين السور، وعلامات الأجزاء والسجدة، ورقم الصفحة)
+  /// بتتلوّن بلون الزخرفة بتاع النظام اللوني بدل حبر الصفحة.
+  ///
+  /// لو الإنجن رفض أي قاعدة، بنكمّل بحبر الصفحة زي ما هو بدل ما الصفحة تتقفل.
+  void _applyPageTheme() {
+    final page = _page;
+    if (page == null || page.isDisposed) return;
+    final rc = RafiqColors.of(context);
+    final key = _pageThemeKey(rc);
+    if (key == _appliedPageThemeKey) return;
+    _appliedPageThemeKey = key;
+    try {
+      page.clearLayer(QvpLayer.theme);
+      page.theme(
+        QvpTheme(
+          ayahMark: rc.pageOrnament,
+          numeral: rc.pageOrnament,
+          headers: rc.pageOrnament,
+        ),
+      );
+      for (final kind in const [
+        QvpDecorationKind.divisionMark,
+        QvpDecorationKind.sajdahMark,
+        QvpDecorationKind.pageNumber,
+      ]) {
+        page.style(Sel.decoration(kind), rc.pageOrnament, layer: QvpLayer.theme);
+      }
+    } catch (e) {
+      debugPrint('page ornament theme failed: $e');
+    }
+    // التظليلات اللي على الصفحة بتاخد ألوانها الجديدة برضه.
+    _applyAudioHighlight(_currentPage);
+    _applyWirdHighlight();
+  }
+
+  /// لو المستخدم غيّر النظام اللوني أو شكل الصفحة، الصفحة المعروضة بتتظبط
+  /// بعد الفريم، من غير ما نلمس بنية القارئ.
+  void _schedulePageThemeIfNeeded() {
+    final page = _page;
+    if (page == null || page.isDisposed) return;
+    if (_pageThemeKey(RafiqColors.of(context)) == _appliedPageThemeKey) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _applyPageTheme();
+    });
   }
 
   Future<void> _openSearch() async {
@@ -592,7 +654,10 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
     } else if (_page != null) {
       _page!.clearHighlights();
       _wirdHighlightHandles = const <int>[];
-      _page!.highlight('$surah:$ayah', _audioHighlightStyle);
+      _page!.highlight(
+        '$surah:$ayah',
+        _audioHighlightStyle(RafiqColors.of(context)),
+      );
       // clearHighlights مسح تظليل الورد كمان، فنرجعه على طول.
       _applyWirdHighlight();
     }
@@ -820,10 +885,10 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
           ? null
           : Text(
               trailing,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
-                color: Color(0xFFB26A00),
+                color: RafiqColors.of(context).warning,
               ),
             ),
       enabled: action != null,
@@ -990,6 +1055,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
             ),
             _menuSection('عن التطبيق'),
             _menuTile(
+              Icons.palette_outlined,
+              'المظهر والألوان',
+              () => nav.pushNamed('/appearance'),
+            ),
+            _menuTile(
               Icons.info_outline,
               'المصادر',
               () => nav.push(
@@ -1074,6 +1144,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
   }
 
   Widget _barButton(IconData icon, String label, VoidCallback onTap) {
+    final onBar = Theme.of(context).colorScheme.onPrimary;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
@@ -1082,11 +1153,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: Colors.white, size: 26),
+            Icon(icon, color: onBar, size: 26),
             const SizedBox(height: 2),
             Text(
               label,
-              style: const TextStyle(color: Colors.white, fontSize: 12),
+              style: TextStyle(color: onBar, fontSize: 12),
             ),
           ],
         ),
@@ -1103,7 +1174,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
           ? Directionality(
               textDirection: TextDirection.rtl,
               child: Material(
-                color: const Color(0xFF1F6F5C),
+                color: Theme.of(context).colorScheme.primary,
                 // مساحة شريط التنقّل السفلي بتاع الموبايل، لأن الشريط بقى
                 // آخر حاجة في الصفحة بعد ما شيلنا شريط الأسهم.
                 child: SafeArea(
@@ -1144,6 +1215,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
 
   @override
   Widget build(BuildContext context) {
+    _schedulePageThemeIfNeeded();
     return Scaffold(
       drawer: _buildSideMenu(),
       body: Column(
@@ -1433,7 +1505,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
               _swipeStart = null;
             },
             child: ColoredBox(
-              color: const Color(0xFFECE8DD),
+              color: RafiqColors.of(context).ground,
               child: QvpPageView(
                 key: _viewKeys.putIfAbsent(
                   _currentPage,
@@ -1448,8 +1520,8 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
                   lineSpacing: 1,
                   fillHeight: false,
                 ),
-                paper: const Color(0xFFFFFDF7),
-                defaultInk: '#231F20',
+                paper: RafiqColors.of(context).pagePaper,
+                defaultInk: RafiqColors.of(context).pageInk,
                 onWordTap: (word, hit) => _toggleBar(),
                 onDecorationTap: (decoration, hit) => _toggleBar(),
                 onEmptyTap: _toggleBar,
