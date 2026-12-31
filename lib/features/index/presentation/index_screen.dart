@@ -1,4 +1,5 @@
 import 'package:rafiq/core/help/help_button.dart';
+import 'package:rafiq/core/theme/rafiq_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:rafiq/features/index/data/quran_index_data.dart';
 import 'package:rafiq/features/mushaf/presentation/mushaf_reader_screen.dart';
@@ -34,21 +35,6 @@ class _IndexScreenState extends State<IndexScreen> {
         .catchError((_) {});
   }
 
-  String _where(List<int> data, int i) {
-    final surah = data[i * 3];
-    final ayah = data[i * 3 + 1];
-    final page = data[i * 3 + 2];
-    return 'سورة ${_names[surah] ?? surah} • الآية $ayah • صفحة $page';
-  }
-
-  void _open(List<int> data, int i) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => MushafReaderScreen(initialPage: data[i * 3 + 2]),
-      ),
-    );
-  }
-
   Widget _tile(
     List<int> data,
     int i, {
@@ -57,39 +43,127 @@ class _IndexScreenState extends State<IndexScreen> {
     bool showText = false,
     Color? color,
   }) {
-    return ListTile(
-      tileColor: color,
-      leading: CircleAvatar(
-        child: Text('${i + 1}', style: const TextStyle(fontSize: 13)),
-      ),
-      title: Text(
-        title,
-        style: TextStyle(
-          fontSize: 17,
-          fontWeight: bold ? FontWeight.w600 : FontWeight.normal,
-        ),
-      ),
-      subtitle: showText
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final colors = RafiqColors.of(context);
+    final surah = data[i * 3];
+    final ayah = data[i * 3 + 1];
+    final page = data[i * 3 + 2];
+    final ayahText = _texts[surah * 1000 + ayah];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+      child: Material(
+        color: color ?? colors.barSurface,
+        borderRadius: BorderRadius.circular(13),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(13),
+          onTap: () => _open(data, i),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: colors.lines),
+            ),
+            child: Row(
               children: [
-                if (_texts[data[i * 3] * 1000 + data[i * 3 + 1]] != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Text(
-                      _texts[data[i * 3] * 1000 + data[i * 3 + 1]]!,
-                      textDirection: TextDirection.rtl,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 16, height: 1.5),
+                // رقم العنصر في الترتيب، مش رقم الصفحة.
+                Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: colors.accentFill,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Text(
+                    '${i + 1}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: colors.accent,
                     ),
                   ),
-                Text(_where(data, i)),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
+                          color: colors.barInk,
+                        ),
+                      ),
+                      // أول آية في العنصر، على ورق زي صفحة المصحف، في سطر واحد.
+                      if (showText && ayahText != null)
+                        Container(
+                          margin: const EdgeInsets.only(top: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.pagePaper,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: colors.pageOrnament.withValues(
+                                alpha: 0.35,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            ayahText,
+                            textDirection: TextDirection.rtl,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              height: 1.5,
+                              color: colors.pageInk,
+                            ),
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Text(
+                          'سورة ${_names[surah] ?? surah} • الآية $ayah',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: colors.mutedInk,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                // رقم الصفحة هو اللي بيتضغط، فبقاله شيب واضح.
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.accentFill,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    'صفحة $page',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: colors.accent,
+                    ),
+                  ),
+                ),
               ],
-            )
-          : Text(_where(data, i)),
-      trailing: const Icon(Icons.chevron_left),
-      onTap: () => _open(data, i),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -100,10 +174,9 @@ class _IndexScreenState extends State<IndexScreen> {
     bool showText = false,
   }) {
     final count = data.length ~/ 3;
-    return ListView.separated(
+    return ListView.builder(
+      padding: const EdgeInsets.only(top: 4, bottom: 12),
       itemCount: count,
-      separatorBuilder: (_, _) =>
-          const Divider(height: 1, indent: 16, endIndent: 16),
       itemBuilder: (context, i) => _tile(
         data,
         i,
@@ -178,7 +251,7 @@ class _IndexScreenState extends State<IndexScreen> {
                   dividerColor: colors.outlineVariant,
                 ),
               ),
-              SliverList.separated(
+              SliverList.builder(
                 itemCount: count - j * perJuz < perJuz
                     ? count - j * perJuz
                     : perJuz,
@@ -195,8 +268,6 @@ class _IndexScreenState extends State<IndexScreen> {
                     color: quarter == 0 ? hizbColor : null,
                   );
                 },
-                separatorBuilder: (_, _) =>
-                    const Divider(height: 1, indent: 16, endIndent: 16),
               ),
             ],
           ),
@@ -206,30 +277,66 @@ class _IndexScreenState extends State<IndexScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = RafiqColors.of(context);
     return DefaultTabController(
       length: 4,
       child: Scaffold(
         appBar: AppBar(
           actions: [const HelpButton(helpKey: 'index')],
-
           title: const Text('الفهرس'),
           centerTitle: true,
-          bottom: const TabBar(
-            isScrollable: true,
-            tabs: [
-              Tab(text: 'السور'),
-              Tab(text: 'الأجزاء'),
-              Tab(text: 'الأحزاب'),
-              Tab(text: 'المنازل'),
-            ],
-          ),
         ),
-        body: TabBarView(
+        body: Column(
           children: [
-            const SurahsScreen(embedded: true),
-            _list(juzStarts, (i) => 'الجزء ${i + 1}', showText: true),
-            _hizbList(context),
-            _list(manzilStarts, (i) => 'المنزل ${i + 1}'),
+            // التبويبات أزرار في أول الصفحة بدل خط تحت العنوان.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: colors.barSurface,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: colors.lines),
+                ),
+                child: TabBar(
+                  isScrollable: false,
+                  dividerColor: Colors.transparent,
+                  dividerHeight: 0,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicator: BoxDecoration(
+                    color: colors.accent,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  labelColor: colors.onAccent,
+                  unselectedLabelColor: colors.mutedInk,
+                  labelStyle: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  unselectedLabelStyle: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  labelPadding: EdgeInsets.zero,
+                  tabs: const [
+                    Tab(height: 34, text: 'السور'),
+                    Tab(height: 34, text: 'الأجزاء'),
+                    Tab(height: 34, text: 'الأحزاب'),
+                    Tab(height: 34, text: 'المنازل'),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  const SurahsScreen(embedded: true),
+                  _list(juzStarts, (i) => 'الجزء ${i + 1}', showText: true),
+                  _hizbList(context),
+                  _list(manzilStarts, (i) => 'المنزل ${i + 1}'),
+                ],
+              ),
+            ),
           ],
         ),
       ),
