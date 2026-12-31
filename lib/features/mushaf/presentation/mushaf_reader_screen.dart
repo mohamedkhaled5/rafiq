@@ -878,52 +878,93 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
     VoidCallback? action, {
     String? trailing,
   }) {
-    return ListTile(
-      leading: Icon(icon),
-      title: Text(title),
-      trailing: trailing == null
-          ? null
-          : Text(
-              trailing,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: RafiqColors.of(context).warning,
-              ),
-            ),
-      enabled: action != null,
+    final colors = RafiqColors.of(context);
+    final enabled = action != null;
+    return InkWell(
       onTap: action == null
           ? null
           : () {
               Navigator.of(context).pop();
               action();
             },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: enabled
+                  ? colors.mutedInk
+                  : colors.mutedInk.withValues(alpha: 0.55),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: enabled ? colors.barInk : colors.mutedInk,
+                ),
+              ),
+            ),
+            if (trailing != null)
+              Container(
+                margin: const EdgeInsetsDirectional.only(start: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.warning.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  trailing,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: colors.warning,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
   /// بطاقة مميزة لأساس التطبيق (المتشابهات والاختبارات).
   Widget _featuredCard(IconData icon, String title, String subtitle, VoidCallback action) {
-    final scheme = Theme.of(context).colorScheme;
+    final colors = RafiqColors.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      padding: const EdgeInsets.fromLTRB(12, 5, 12, 5),
       child: Material(
-        color: scheme.primary,
-        borderRadius: BorderRadius.circular(14),
+        color: colors.accentFill,
+        borderRadius: BorderRadius.circular(13),
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(13),
           onTap: () {
             Navigator.of(context).pop();
             action();
           },
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
             child: Row(
               children: [
-                CircleAvatar(
-                  backgroundColor: scheme.onPrimary.withValues(alpha: 0.18),
-                  child: Icon(icon, color: scheme.onPrimary),
+                Container(
+                  width: 30,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: colors.barSurface,
+                  ),
+                  child: Icon(icon, size: 17, color: colors.accent),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -931,22 +972,25 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
                       Text(
                         title,
                         style: TextStyle(
-                          color: scheme.onPrimary,
-                          fontSize: 17,
+                          color: colors.accent,
+                          fontSize: 14,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
+                      const SizedBox(height: 1),
                       Text(
                         subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: scheme.onPrimary.withValues(alpha: 0.85),
-                          fontSize: 12,
+                          color: colors.mutedInk,
+                          fontSize: 10.5,
                         ),
                       ),
                     ],
                   ),
                 ),
-                Icon(Icons.chevron_left, color: scheme.onPrimary),
+                Icon(Icons.chevron_left, size: 16, color: colors.accent),
               ],
             ),
           ),
@@ -955,10 +999,27 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
     );
   }
 
-  Widget _menuSection(String title) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-    child: Text(title, style: Theme.of(context).textTheme.labelLarge),
-  );
+  /// عنوان قسم في الدرج: كلمة صغيرة وخط رفيع بيوصل لآخر العرض.
+  Widget _menuSection(String title) {
+    final colors = RafiqColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Row(
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: colors.mutedInk,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Container(height: 1, color: colors.lines)),
+        ],
+      ),
+    );
+  }
 
   Widget _buildSideMenu() {
     final nav = Navigator.of(context);
@@ -967,14 +1028,33 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Text(
-                'رفيق',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+              child: Row(
+                children: [
+                  Text(
+                    'رفيق',
+                    style: TextStyle(
+                      fontSize: 23,
+                      fontWeight: FontWeight.bold,
+                      color: RafiqColors.of(context).barInk,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Container(
+                      height: 2,
+                      decoration: BoxDecoration(
+                        color: RafiqColors.of(
+                          context,
+                        ).ornament.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const Divider(),
             _featuredCard(
               Icons.compare_arrows,
               'المتشابهات',
