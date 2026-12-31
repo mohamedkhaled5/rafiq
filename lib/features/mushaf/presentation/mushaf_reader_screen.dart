@@ -1275,44 +1275,44 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
               child: SafeArea(
                 top: false,
                 minimum: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.barSurface,
+                // Material مش Container: عشان دوسة الزرار تبان (ink) على
+                // سطح الشريط.
+                child: Material(
+                  color: colors.barSurface,
+                  elevation: 6,
+                  shadowColor: colors.pageShadow,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: colors.lines),
-                    boxShadow: [
-                      BoxShadow(
-                        color: colors.pageShadow,
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
+                    side: BorderSide(color: colors.lines),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      _barButton(Icons.search, 'بحث', _openSearch),
-                      _barButton(
-                        Icons.format_list_bulleted,
-                        'الفهرس',
-                        () => Navigator.of(context).pushNamed('/index'),
-                      ),
-                      _barButton(
-                        Icons.event_available_outlined,
-                        'الورد',
-                        _openKhatmaSheet,
-                      ),
-                      _barButton(
-                        Icons.headphones,
-                        'القارئ',
-                        () => setState(() => _playerOpen = !_playerOpen),
-                        active: _playerOpen,
-                      ),
-                    ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 5,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _barButton(Icons.search, 'بحث', _openSearch),
+                        _barButton(
+                          Icons.format_list_bulleted,
+                          'الفهرس',
+                          () => Navigator.of(context).pushNamed('/index'),
+                        ),
+                        _barButton(
+                          Icons.event_available_outlined,
+                          'الورد',
+                          _openKhatmaSheet,
+                        ),
+                        _barButton(
+                          Icons.headphones,
+                          'القارئ',
+                          () => setState(() => _playerOpen = !_playerOpen),
+                          active: _playerOpen,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
