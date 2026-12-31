@@ -40,9 +40,19 @@ class MushafReaderScreen extends ConsumerStatefulWidget {
   ConsumerState<MushafReaderScreen> createState() => _MushafReaderScreenState();
 }
 
-class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
+class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
+    with SingleTickerProviderStateMixin {
   /// الشريط السفلي ظاهر أول ما تفتح، والضغطة على الشاشة تخفيه وتظهره.
   bool _barVisible = true;
+
+  /// أنيميشن تقليب الصفحة: بيتشغّل من الأول مع كل انتقال لصفحة تانية،
+  /// علشان التقليب يبان مش يحصل في لحظة.
+  static const Duration _pageTurnDuration = Duration(milliseconds: 320);
+  late final AnimationController _pageTurnController;
+
+  /// ناحية التقليب: 1 لما الصفحة تزيد (الأنيميشن جاي من الشمال)، -1 للعكس.
+  int _turnDirection = 1;
+  bool _turnPending = false;
 
   /// لوحة القارئ (المشغّل). بتتخبّى بـ Offstage علشان الصوت يفضل شغال.
   bool _playerOpen = false;
@@ -83,6 +93,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   @override
   void initState() {
     super.initState();
+    _pageTurnController = AnimationController(
+      vsync: this,
+      duration: _pageTurnDuration,
+      value: 1,
+    );
     _currentPage = MushafPageNavigation.validate(widget.initialPage);
     _initialize();
     WirdHooks.init();
@@ -213,6 +228,13 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
         // هوتلات تظليل الورد بتاعة الصفحة القديمة مالهاش لازمة هنا.
         _wirdHighlightHandles = const <int>[];
       });
+
+      // الصفحة الجديدة دخلت: نلعب أنيميشن التقليب من أوله.
+      if (_turnPending) {
+        _turnPending = false;
+        _pageTurnController.forward(from: 0);
+      }
+
       LastReadStore.save(target);
       _refreshWird();
 
@@ -265,6 +287,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     } catch (error, stack) {
       debugPrint('Failed to load mushaf page $target: $error\n$stack');
       newPage?.dispose();
+      _turnPending = false;
 
       if (mounted && request == _loadRequest) {
         setState(() {
@@ -278,6 +301,9 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
     if (page < 1 || page > MushafPageNavigation.totalPages) return;
     if (page == _currentPage || _loading) return;
 
+    // الصفحة اللي بعدها بتيجي من الشمال، واللي قبلها من اليمين.
+    _turnDirection = page > _currentPage ? 1 : -1;
+    _turnPending = true;
     _viewController.reset();
     _loadPage(page);
   }
@@ -770,6 +796,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   @override
   void dispose() {
     _holdTimer?.cancel();
+    _pageTurnController.dispose();
     WirdStore.changes.removeListener(_refreshWird);
     _loadRequest++;
     _page?.dispose();
@@ -1077,26 +1104,31 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               textDirection: TextDirection.rtl,
               child: Material(
                 color: const Color(0xFF1F6F5C),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _barButton(Icons.search, 'بحث', _openSearch),
-                    _barButton(
-                      Icons.format_list_bulleted,
-                      'الفهرس',
-                      () => Navigator.of(context).pushNamed('/index'),
-                    ),
-                    _barButton(
-                      Icons.event_available_outlined,
-                      'الورد',
-                      _openKhatmaSheet,
-                    ),
-                    _barButton(
-                      Icons.headphones,
-                      'القارئ',
-                      () => setState(() => _playerOpen = !_playerOpen),
-                    ),
-                  ],
+                // مساحة شريط التنقّل السفلي بتاع الموبايل، لأن الشريط بقى
+                // آخر حاجة في الصفحة بعد ما شيلنا شريط الأسهم.
+                child: SafeArea(
+                  top: false,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _barButton(Icons.search, 'بحث', _openSearch),
+                      _barButton(
+                        Icons.format_list_bulleted,
+                        'الفهرس',
+                        () => Navigator.of(context).pushNamed('/index'),
+                      ),
+                      _barButton(
+                        Icons.event_available_outlined,
+                        'الورد',
+                        _openKhatmaSheet,
+                      ),
+                      _barButton(
+                        Icons.headphones,
+                        'القارئ',
+                        () => setState(() => _playerOpen = !_playerOpen),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             )
@@ -1113,16 +1145,17 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('المصحف الشريف'),
-        centerTitle: true,
-        actions: const [HelpButton(helpKey: 'mushaf')],
-        // أيقونة القائمة (☰) بتظهر لوحدها في الأبّ بار وتفتح الشريط الجانبي.
-      ),
       drawer: _buildSideMenu(),
       body: Column(
         children: [
-          Expanded(child: _buildReader()),
+          // الأبّ بار (العنوان، علامة !، وأيقونة الأدوات ☰) بيظهر ويختفي مع
+          // الشريط السفلي بنفس الضغطة على الصفحة.
+          _buildTopBar(),
+          // اسم السورة شمال والجزء يمين فوق الصفحة، ورقم الصفحة تحتها:
+          // التلاتة ظاهرين دايماً ومش مربوطين بالشريط.
+          _buildPageHeader(),
+          Expanded(child: _buildPageTurn(_buildReader())),
+          _buildPageNumber(),
           _buildBottomBar(),
           // لوحة القارئ: Offstage بيخفيها من غير ما يقفل المشغّل، فالتلاوة
           // تكمّل حتى لو قفلت اللوحة.
@@ -1170,9 +1203,137 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
               ],
             ),
           ),
-          _buildPageControls(),
         ],
       ),
+    );
+  }
+
+  /// الأبّ بار بقى جوه الصفحة مش في Scaffold، علشان يختفي مع الشريط السفلي
+  /// بنفس الضغطة من غير ما الصفحة تتقفل وتتفتح من جديد.
+  Widget _buildTopBar() {
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 180),
+      alignment: Alignment.topCenter,
+      child: _barVisible
+          ? AppBar(
+              automaticallyImplyLeading: false,
+              leading: Builder(
+                builder: (barContext) => IconButton(
+                  tooltip: 'الأدوات',
+                  icon: const Icon(Icons.menu),
+                  onPressed: () => Scaffold.of(barContext).openDrawer(),
+                ),
+              ),
+              title: const Text('المصحف الشريف'),
+              centerTitle: true,
+              actions: const [HelpButton(helpKey: 'mushaf')],
+            )
+          // الشريط مخفي: بنسيب مساحة شريط الحالة بس، عشان الصفحة ماتطلعش
+          // تحت ساعة الموبايل.
+          : SizedBox(
+              height: MediaQuery.of(context).padding.top,
+              width: double.infinity,
+            ),
+    );
+  }
+
+  /// اسم السورة (أو السور) اللي على الصفحة الحالية، من أطلس المصحف.
+  String _pageSurahLabel() {
+    final atlas = _atlas;
+    final numbers = <int>[];
+    final range = atlas?.pageRange(_currentPage);
+    if (range != null) {
+      for (var s = range.first.$1; s <= range.last.$1; s++) {
+        numbers.add(s);
+      }
+    } else {
+      final page = _page;
+      if (page != null) {
+        for (final w in page.words) {
+          if (!numbers.contains(w.surah)) numbers.add(w.surah);
+        }
+      }
+    }
+    if (numbers.isEmpty) return '';
+    return numbers.map((n) => atlas?.surah(n)?.arabic ?? 'سورة $n').join(' • ');
+  }
+
+  /// رقم الجزء اللي الصفحة فيه. لو الصفحة فيها آخر آية في جزء وأول آية في
+  /// اللي بعده، بنكتب الجزئين.
+  String _pageJuzLabel() {
+    final atlas = _atlas;
+    final range = atlas?.pageRange(_currentPage);
+    if (atlas == null || range == null) return '';
+    final first = atlas.juzOf(range.first.$1, range.first.$2);
+    final last = atlas.juzOf(range.last.$1, range.last.$2);
+    if (first == null) return '';
+    if (last == null || last == first) return 'الجزء $first';
+    return 'الجزء $first-$last';
+  }
+
+  /// فوق الصفحة: الجزء على اليمين واسم السورة على الشمال.
+  Widget _buildPageHeader() {
+    final surah = _pageSurahLabel();
+    final juz = _pageJuzLabel();
+    if (surah.isEmpty && juz.isEmpty) return const SizedBox.shrink();
+    final style = TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 14, 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          // أول عنصر في RTL بيقع على يمين الشاشة.
+          Text(juz, style: style),
+          Flexible(
+            child: Text(
+              surah,
+              style: style,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.left,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// رقم الصفحة تحت الصفحة، ظاهر دايماً.
+  Widget _buildPageNumber() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 2, bottom: 6),
+      child: Text(
+        '$_currentPage / ${MushafPageNavigation.totalPages}',
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.bold,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+
+  /// أنيميشن تقليب الصفحة: الصفحة الجديدة بتدخل من الناحية اللي جاية منها
+  /// مع شفافية خفيفة، مش بتظهر مرة واحدة.
+  Widget _buildPageTurn(Widget child) {
+    return AnimatedBuilder(
+      animation: _pageTurnController,
+      builder: (context, page) {
+        final t = Curves.easeOutCubic.transform(_pageTurnController.value);
+        final dx = -0.18 * _turnDirection * (1 - t);
+        return Opacity(
+          opacity: 0.45 + 0.55 * t,
+          child: FractionalTranslation(
+            translation: Offset(dx, 0),
+            child: page,
+          ),
+        );
+      },
+      child: child,
     );
   }
 
@@ -1404,53 +1565,5 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen> {
       if (a[i] != b[i]) return false;
     }
     return true;
-  }
-
-  Widget _buildPageControls() {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            IconButton.filledTonal(
-              tooltip: 'الصفحة التالية',
-              onPressed: _loading
-                  ? null
-                  : () {
-                      final next = MushafPageNavigation.next(_currentPage);
-                      if (next != null) _goToPage(next);
-                    },
-              icon: const Icon(Icons.chevron_right),
-            ),
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '$_currentPage / ${MushafPageNavigation.totalPages}',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-            IconButton.filledTonal(
-              tooltip: 'الصفحة السابقة',
-              onPressed: _loading
-                  ? null
-                  : () {
-                      final previous = MushafPageNavigation.previous(
-                        _currentPage,
-                      );
-                      if (previous != null) _goToPage(previous);
-                    },
-              icon: const Icon(Icons.chevron_left),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }
