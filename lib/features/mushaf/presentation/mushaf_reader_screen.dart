@@ -1143,21 +1143,35 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
     setState(() => _barVisible = !_barVisible);
   }
 
-  Widget _barButton(IconData icon, String label, VoidCallback onTap) {
-    final onBar = Theme.of(context).colorScheme.onPrimary;
+  Widget _barButton(
+    IconData icon,
+    String label,
+    VoidCallback onTap, {
+    bool active = false,
+  }) {
+    final colors = RafiqColors.of(context);
+    final foreground = active ? colors.accent : colors.mutedInk;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 6),
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(
+          color: active ? colors.accentFill : Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: onBar, size: 26),
+            Icon(icon, color: foreground, size: 24),
             const SizedBox(height: 2),
             Text(
               label,
-              style: TextStyle(color: onBar, fontSize: 12),
+              style: TextStyle(
+                color: foreground,
+                fontSize: 11,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              ),
             ),
           ],
         ),
@@ -1165,22 +1179,41 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
     );
   }
 
-  /// الشريط السفلي: بحث (يمين) - الفهرس - الورد - القارئ (شمال).
+  /// الشريط السفلي العائم: بحث (يمين) - الفهرس - الورد - القارئ (شمال).
+  ///
+  /// الشريط مش بلوك ملوّن بعرض الشاشة: ده شريط عايم فوق الصفحة، والزرار
+  /// الشغّال بس هو اللي بياخد لون (القارئ وقت ما المشغّل مفتوح)، فالعين
+  /// تروح للصفحة الأول.
   Widget _buildBottomBar() {
+    final colors = RafiqColors.of(context);
     return AnimatedSize(
       duration: const Duration(milliseconds: 180),
       alignment: Alignment.bottomCenter,
       child: _barVisible
           ? Directionality(
               textDirection: TextDirection.rtl,
-              child: Material(
-                color: Theme.of(context).colorScheme.primary,
-                // مساحة شريط التنقّل السفلي بتاع الموبايل، لأن الشريط بقى
-                // آخر حاجة في الصفحة بعد ما شيلنا شريط الأسهم.
-                child: SafeArea(
-                  top: false,
+              child: SafeArea(
+                top: false,
+                minimum: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.barSurface,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: colors.lines),
+                    boxShadow: [
+                      BoxShadow(
+                        color: colors.pageShadow,
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
                       _barButton(Icons.search, 'بحث', _openSearch),
                       _barButton(
@@ -1197,6 +1230,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
                         Icons.headphones,
                         'القارئ',
                         () => setState(() => _playerOpen = !_playerOpen),
+                        active: _playerOpen,
                       ),
                     ],
                   ),
@@ -1220,14 +1254,17 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
       drawer: _buildSideMenu(),
       body: Column(
         children: [
-          // الأبّ بار (العنوان، علامة !، وأيقونة الأدوات ☰) بيظهر ويختفي مع
-          // الشريط السفلي بنفس الضغطة على الصفحة.
+          // الشريط العلوي النحيف (الأدوات ☰ والعنوان وعلامة !) بيظهر ويختفي
+          // مع الشريط السفلي بنفس الضغطة على الصفحة.
           _buildTopBar(),
-          // اسم السورة شمال والجزء يمين فوق الصفحة، ورقم الصفحة تحتها:
+          // الصفحة في ورقة بإطار، والجزء والسورة ورقم الصفحة جوه الورقة:
           // التلاتة ظاهرين دايماً ومش مربوطين بالشريط.
-          _buildPageHeader(),
-          Expanded(child: _buildPageTurn(_buildReader())),
-          _buildPageNumber(),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+              child: _buildPageCard(),
+            ),
+          ),
           _buildBottomBar(),
           // لوحة القارئ: Offstage بيخفيها من غير ما يقفل المشغّل، فالتلاوة
           // تكمّل حتى لو قفلت اللوحة.
@@ -1282,30 +1319,132 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
 
   /// الأبّ بار بقى جوه الصفحة مش في Scaffold، علشان يختفي مع الشريط السفلي
   /// بنفس الضغطة من غير ما الصفحة تتقفل وتتفتح من جديد.
+  /// زرار دائري هادي لأدوات الشريط العلوي.
+  Widget _topBarButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    final colors = RafiqColors.of(context);
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: Container(
+        width: 36,
+        height: 36,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: colors.barSurface,
+          border: Border.all(color: colors.lines),
+        ),
+        child: Icon(icon, size: 20, color: colors.barInk),
+      ),
+    );
+  }
+
+  /// شريط علوي نحيف: الأدوات (☰) والعنوان وعلامة (!)، بيسيب مساحة أكبر
+  /// للصفحة من الأبّ بار القديم.
   Widget _buildTopBar() {
+    final colors = RafiqColors.of(context);
+    final topInset = MediaQuery.of(context).padding.top;
     return AnimatedSize(
       duration: const Duration(milliseconds: 180),
       alignment: Alignment.topCenter,
       child: _barVisible
-          ? AppBar(
-              automaticallyImplyLeading: false,
-              leading: Builder(
-                builder: (barContext) => IconButton(
-                  tooltip: 'الأدوات',
-                  icon: const Icon(Icons.menu),
-                  onPressed: () => Scaffold.of(barContext).openDrawer(),
+          ? Padding(
+              padding: EdgeInsets.only(top: topInset),
+              child: SizedBox(
+                height: 50,
+                child: Row(
+                  children: [
+                    Builder(
+                      builder: (barContext) => _topBarButton(
+                        icon: Icons.menu,
+                        tooltip: 'الأدوات',
+                        onPressed: () =>
+                            Scaffold.of(barContext).openDrawer(),
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          'المصحف الشريف',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: colors.barInk,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const HelpButton(helpKey: 'mushaf'),
+                    const SizedBox(width: 4),
+                  ],
                 ),
               ),
-              title: const Text('المصحف الشريف'),
-              centerTitle: true,
-              actions: const [HelpButton(helpKey: 'mushaf')],
             )
           // الشريط مخفي: بنسيب مساحة شريط الحالة بس، عشان الصفحة ماتطلعش
           // تحت ساعة الموبايل.
           : SizedBox(
-              height: MediaQuery.of(context).padding.top,
+              height: topInset,
               width: double.infinity,
             ),
+    );
+  }
+
+  /// الصفحة في ورقة بإطار زخرفي: الجزء والسورة فوقها ورقمها تحتها، جوه الورقة.
+  Widget _buildPageCard() {
+    final colors = RafiqColors.of(context);
+    final hairline = colors.pageOrnament.withValues(alpha: 0.45);
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: colors.pagePaper,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: colors.pageOrnament.withValues(alpha: 0.75),
+          width: 1.4,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: colors.pageShadow,
+            blurRadius: 14,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      // خط تاني جوّه الإطار، زي تأطير صفحة المصحف.
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: colors.pageOrnament.withValues(alpha: 0.35),
+            ),
+          ),
+          child: Column(
+            children: [
+              _buildPageHeader(),
+              Container(
+                height: 1,
+                margin: const EdgeInsets.symmetric(horizontal: 16),
+                color: hairline,
+              ),
+              Expanded(child: _buildPageTurn(_buildReader())),
+              Container(
+                height: 1,
+                margin: const EdgeInsets.symmetric(horizontal: 16),
+                color: hairline,
+              ),
+              _buildPageNumber(),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1343,18 +1482,19 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
     return 'الجزء $first-$last';
   }
 
-  /// فوق الصفحة: الجزء على اليمين واسم السورة على الشمال.
+  /// فوق الصفحة، جوه الورقة: الجزء على اليمين واسم السورة على الشمال.
   Widget _buildPageHeader() {
     final surah = _pageSurahLabel();
     final juz = _pageJuzLabel();
     if (surah.isEmpty && juz.isEmpty) return const SizedBox.shrink();
+    final colors = RafiqColors.of(context);
     final style = TextStyle(
-      fontSize: 13,
+      fontSize: 12,
       fontWeight: FontWeight.w600,
-      color: Theme.of(context).colorScheme.onSurfaceVariant,
+      color: colors.pageOrnament,
     );
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 14, 4),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 6),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -1374,16 +1514,16 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
     );
   }
 
-  /// رقم الصفحة تحت الصفحة، ظاهر دايماً.
+  /// رقم الصفحة تحت الصفحة، جوه الورقة، وظاهر دايماً.
   Widget _buildPageNumber() {
     return Padding(
-      padding: const EdgeInsets.only(top: 2, bottom: 6),
+      padding: const EdgeInsets.only(top: 6, bottom: 8),
       child: Text(
         '$_currentPage / ${MushafPageNavigation.totalPages}',
         style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.bold,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: RafiqColors.of(context).pageOrnament,
         ),
       ),
     );
@@ -1505,7 +1645,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
               _swipeStart = null;
             },
             child: ColoredBox(
-              color: RafiqColors.of(context).ground,
+              color: RafiqColors.of(context).pagePaper,
               child: QvpPageView(
                 key: _viewKeys.putIfAbsent(
                   _currentPage,
