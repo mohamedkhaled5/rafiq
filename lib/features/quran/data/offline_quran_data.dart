@@ -1,8 +1,7 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:qvp_flutter/qvp_flutter.dart';
+import 'package:rafiq/features/quran/data/mushaf_atlas.dart';
+import 'package:rafiq/features/quran/data/mushaf_words.dart';
 import 'package:rafiq/features/quran/domain/entities/quran_entities.dart';
-import 'package:rafiq/features/search/data/mushaf_search_index.dart';
 
 /// Quran data for the exams, built from the Mushaf files bundled in the app
 /// (the 604 words.json files and atlas.qva). No internet needed.
@@ -32,45 +31,21 @@ class OfflineQuranData {
     );
   }
 
-  /// "سُورَةُ البَقَرَةِ" -> "البَقَرَةِ", so the exam text "سورة X" does not say
-  /// "سورة" twice. Names without that prefix are kept as they are.
-  static String _plainName(String name) {
-    final noMarks = name.replaceAll(RegExp('[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]'), '');
-    if (noMarks.startsWith('سورة ')) {
-      final space = name.indexOf(' ');
-      if (space > 0 && space < name.length - 1) return name.substring(space + 1).trim();
-    }
-    return name.trim();
-  }
-
   static Future<OfflineQuranData> _load() async {
-    final index = await MushafSearchIndex.load();
+    // فهرس المصحف (السور والأجزاء) ملف صغير، وكلمات المصحف بتتحلّل مرة واحدة في
+    // عزلة. مش بنلمس فهرس البحث هنا خالص، علشان فتح الفهرس أو الاختبارات أو
+    // التحميلات ميبنيش 77,432 كلمة من غير داعي.
+    final atlas = await MushafAtlas.load();
+    final data = await MushafWordData.load();
+    final atlasSurahs = atlas.surahs;
 
-    final engine = QvpEngine.open();
-    QvpAtlas? atlas;
-    final atlasSurahs = <QvpAtlasSurah>[];
-    final juzOf = <int, int>{}; // surah * 1000 + ayah -> juz
-    try {
-      final data = await rootBundle.load('assets/mushaf/pages/atlas.qva');
-      atlas = engine.loadAtlas(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
-      atlasSurahs.addAll(atlas.surahs());
-      for (final s in atlasSurahs) {
-        for (var a = 1; a <= s.ayahCount; a++) {
-          juzOf[s.number * 1000 + a] = atlas.juzOf(s.number, a) ?? 0;
-        }
-      }
-    } finally {
-      atlas?.dispose();
-      engine.dispose();
-    }
-
-    final surahNames = {for (final s in atlasSurahs) s.number: _plainName(s.arabic)};
+    final surahNames = {for (final s in atlasSurahs) s.number: s.name};
 
     // Group the words into ayahs (the words are in Mushaf order).
     final ayahs = <QuranAyah>[];
     var global = 0;
     int? lastKey;
-    for (final w in index.allWords) {
+    for (final w in data.words) {
       final key = w.surah * 1000 + w.ayah;
       if (key == lastKey) continue; // later words of the same ayah
       lastKey = key;
@@ -80,8 +55,8 @@ class OfflineQuranData {
         numberInSurah: w.ayah,
         surahNumber: w.surah,
         surahName: surahNames[w.surah] ?? '',
-        text: w.text, // the whole ayah, unchanged
-        juz: juzOf[key] ?? 0,
+        text: data.textOf(w.surah, w.ayah), // the whole ayah, unchanged
+        juz: atlas.juzOf(w.surah, w.ayah),
         page: w.page,
         hizbQuarter: 0,
         manzil: 0,

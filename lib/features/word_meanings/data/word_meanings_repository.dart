@@ -6,7 +6,7 @@
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
-import 'package:rafiq/features/search/data/mushaf_search_index.dart';
+import 'package:rafiq/features/quran/data/mushaf_words.dart';
 
 /// معنى واحد لكلمة (أو عبارة فيها الكلمة) من كتاب معيّن.
 class WordMeaningEntry {
@@ -63,7 +63,7 @@ class WordMeaningsRepository {
   static const _asset = 'assets/word_meanings/gharib_meanings.json';
 
   static Future<_Data>? _loading;
-  static Map<int, List<MushafSearchHit>>? _byAyah;
+  static Map<int, List<MushafWord>>? _byAyah;
 
   static Future<_Data> _load() async {
     final raw = await rootBundle.loadString(_asset);
@@ -102,13 +102,14 @@ class WordMeaningsRepository {
     return out.toString();
   }
 
-  static Future<Map<int, List<MushafSearchHit>>> _ayahWords() async {
+  static Future<Map<int, List<MushafWord>>> _ayahWords() async {
     final cached = _byAyah;
     if (cached != null) return cached;
-    final index = await MushafSearchIndex.load();
-    final map = <int, List<MushafSearchHit>>{};
-    for (final hit in index.allWords) {
-      (map[hit.surah * 1000 + hit.ayah] ??= <MushafSearchHit>[]).add(hit);
+    // كلمات المصحف بس (من غير مفاتيح بحث): معاني الكلمات مش محتاجة فهرس البحث.
+    final mushaf = await MushafWordData.load();
+    final map = <int, List<MushafWord>>{};
+    for (final word in mushaf.words) {
+      (map[word.surah * 1000 + word.ayah] ??= <MushafWord>[]).add(word);
     }
     for (final list in map.values) {
       list.sort((a, b) => a.wordNumber.compareTo(b.wordNumber));
@@ -124,15 +125,15 @@ class WordMeaningsRepository {
       return WordMeanings(entries: const [], bookNames: data.books);
     }
     final words = (await _ayahWords())[surah * 1000 + ayah] ?? const [];
+    final parts = (await MushafWordData.load()).textOf(surah, ayah).split(' ');
     final nums = <int>[];
     final keys = <String>[];
-    for (final hit in words) {
-      final parts = hit.text.split(' ');
-      final at = hit.wordNumber - 1;
-      final shown = at >= 0 && at < parts.length ? parts[at] : hit.word;
+    for (final word in words) {
+      final at = word.wordNumber - 1;
+      final shown = at >= 0 && at < parts.length ? parts[at] : word.text;
       final key = skeleton(shown);
       if (key.isEmpty) continue; // علامة وقف
-      nums.add(hit.wordNumber);
+      nums.add(word.wordNumber);
       keys.add(key);
     }
     final tappedAt = nums.indexOf(wordNumber);

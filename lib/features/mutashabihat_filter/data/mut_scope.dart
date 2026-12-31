@@ -8,7 +8,8 @@
 // الملف ده بيانات بس: مابيلمسش المحركين ولا نص المصحف.
 
 import 'package:rafiq/features/mutashabihat/data/mutashabihat_finder.dart';
-import 'package:rafiq/features/quran/data/offline_quran_data.dart';
+import 'package:rafiq/features/quran/data/mushaf_atlas.dart';
+import 'package:rafiq/features/quran/data/mushaf_words.dart';
 import 'package:rafiq/features/similar_ayat/domain/similar_ayat_models.dart';
 
 /// وحدة النطاق.
@@ -94,16 +95,21 @@ class MutScopeData {
   static Future<MutScopeData> load() => _loading ??= _load();
 
   static Future<MutScopeData> _load() async {
-    final q = await OfflineQuranData.load();
-    final names = <int, String>{for (final s in q.surahs) s.number: s.name};
-    final juzOf = <int, int>{};
+    // كل حاجة هنا من فهرس المصحف (atlas.qva): أسماء السور، الجزء اللي فيه كل
+    // آية، أول آية في كل جزء، والسور اللي في كل صفحة. مفيش أي داعي لتحميل
+    // كلمات المصحف الـ 77,432 علشان نعرف اسم سورة أو جزء.
+    final atlas = await MushafAtlas.load();
+    final names = <int, String>{for (final s in atlas.surahs) s.number: s.name};
+    final juzOf = atlas.juzByAyah;
     final juzStart = <int, String>{};
+    for (var juz = 1; juz <= 30; juz++) {
+      final start = atlas.firstAyahOfJuz(juz);
+      if (start != null) juzStart[juz] = '${names[start.$1] ?? ''} ${start.$2}';
+    }
     final pageSurahs = <int, List<String>>{};
-    for (final a in q.ayahs) {
-      juzOf[a.surahNumber * 1000 + a.numberInSurah] = a.juz;
-      juzStart.putIfAbsent(a.juz, () => '${a.surahName} ${a.numberInSurah}');
-      final list = pageSurahs.putIfAbsent(a.page, () => <String>[]);
-      if (!list.contains(a.surahName)) list.add(a.surahName);
+    for (var page = 1; page <= MushafWordData.pageCount; page++) {
+      final list = atlas.surahsOfPage(page);
+      if (list.isNotEmpty) pageSurahs[page] = [for (final s in list) s.name];
     }
     return MutScopeData._(names, juzOf, juzStart, pageSurahs);
   }

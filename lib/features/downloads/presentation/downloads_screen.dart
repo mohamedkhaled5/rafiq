@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:rafiq/features/downloads/data/download_manager.dart';
 import 'package:rafiq/features/downloads/presentation/download_progress.dart';
 import 'package:rafiq/features/downloads/presentation/current_downloads_screen.dart';
-import 'package:rafiq/features/quran/data/offline_quran_data.dart';
+import 'package:rafiq/features/quran/data/mushaf_atlas.dart';
 import 'package:rafiq/features/surah_audio/data/surah_reciters.dart';
 
 String _mb(num bytes) => '${(bytes / 1000000).toStringAsFixed(1)} ميجا';
@@ -34,8 +34,9 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       _dm.refreshSurahFiles(_sReciter);
       _dm.computeSurahFileSizes(_sReciter);
     });
-    OfflineQuranData.load().then((d) {
-      final names = {for (final s in d.surahs) s.number: s.name};
+    // أسماء السور من فهرس المصحف (ملف صغير)، مش من كلمات المصحف كلها.
+    MushafAtlas.load().then((atlas) {
+      final names = {for (final s in atlas.surahs) s.number: s.name};
       // المدير بيستخدم الأسماء دي في سطور التحميلات (سورة البقرة مش سورة 2).
       DownloadManager.surahNames = names;
       if (mounted) setState(() => _names = names);
