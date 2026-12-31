@@ -357,7 +357,7 @@ class _PreviewCard extends StatelessWidget {
                   'سطح',
                 ),
                 Text(
-                  'قريبا',
+                  'تنبيه',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
