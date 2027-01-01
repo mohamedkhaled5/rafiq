@@ -35,6 +35,14 @@ class _IndexScreenState extends State<IndexScreen> {
         .catchError((_) {});
   }
 
+  void _open(List<int> data, int i) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MushafReaderScreen(initialPage: data[i * 3 + 2]),
+      ),
+    );
+  }
+
   Widget _tile(
     List<int> data,
     int i, {
