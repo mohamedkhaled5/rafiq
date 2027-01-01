@@ -5,7 +5,10 @@
 // النصيب بيتحسب من حدود المصحف نفسها (quran_index_data) مش من متوسط
 // (604 ÷ 240). أرقام بس — مفيش أي نص قرآن بيتولّد هنا.
 
-import 'package:rafiq/features/index/data/quran_index_data.dart';
+// بنستورد الملف باسم مختصر: جوه الكلاس فيه getter اسمه juzStarts كمان،
+// والاسم المجرد كان بيتحلّ للـgetter نفسه فيلف على نفسه (StackOverflow).
+import 'package:rafiq/features/index/data/quran_index_data.dart'
+    as mushaf_index;
 import 'package:rafiq/features/wird/data/wird_models.dart';
 
 /// نصيب واحد من الورد: من صفحة لصفحة (شامل الطرفين).
@@ -35,13 +38,18 @@ class WirdPortions {
   static List<int> get hizbStarts => _hizbs;
 
   /// أول صفحة في كل جزء (30 جزء).
+  ///
+  /// خد بالك: الاسم ده بيحجب `juzStarts` اللي جاي من quran_index_data،
+  /// فأي استخدام للأصلي لازم يكون بـ`mushaf_index.juzStarts`.
   static List<int> get juzStarts => _juzs;
 
-  static final List<int> _quarters = _pagesOf(hizbQuarterStarts);
+  static final List<int> _quarters = _pagesOf(
+    mushaf_index.hizbQuarterStarts,
+  );
   static final List<int> _hizbs = [
     for (var i = 0; i < _quarters.length; i += 4) _quarters[i],
   ];
-  static final List<int> _juzs = _pagesOf(juzStarts);
+  static final List<int> _juzs = _pagesOf(mushaf_index.juzStarts);
 
   /// كل مدخل في الملف ثلاث أرقام (سورة، آية، صفحة) — بناخد الصفحة بس.
   static List<int> _pagesOf(List<int> triples) {

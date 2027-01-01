@@ -70,6 +70,31 @@ void main() {
       }
     });
 
+    test('startsFor بيرجع نفس بدايات المصحف من غير لف', () {
+      // ده النداء اللي شاشة إنشاء الختمة بتعمله لما تختار «جزء»، وكان بيرجع
+      // لنفسه (StackOverflow) قبل ما juzStarts ياخد بادئة mushaf_index.
+      expect(
+        WirdPortions.startsFor(WirdPortionUnit.juz),
+        WirdPortions.juzStarts,
+      );
+      expect(
+        WirdPortions.startsFor(WirdPortionUnit.hizb),
+        WirdPortions.hizbStarts,
+      );
+      expect(
+        WirdPortions.startsFor(WirdPortionUnit.rub),
+        WirdPortions.quarterStarts,
+      );
+      expect(
+        WirdPortions.juzStarts,
+        <int>[
+          1, 22, 42, 62, 82, 102, 121, 142, 162, 182, //
+          201, 222, 242, 262, 282, 302, 322, 342, 362, 382, //
+          402, 422, 442, 462, 482, 502, 522, 542, 562, 582, //
+        ],
+      );
+    });
+
     test('اسم المقدار زي ما بيتعرض', () {
       expect(WirdPortions.amountName(WirdPortionUnit.rub, 1), 'ربع');
       expect(WirdPortions.amountName(WirdPortionUnit.rub, 2), 'ربعين');
