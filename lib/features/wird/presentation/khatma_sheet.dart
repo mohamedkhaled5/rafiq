@@ -451,7 +451,10 @@ class _KhatmaCard extends StatelessWidget {
     final color = khatmaMarkColors[plan.colorIndex.clamp(0, khatmaMarkColors.length - 1)];
     final portion = WirdStore.currentPortion(plan);
     final progress = WirdStore.progressOf(plan);
-    final positionPage = WirdStore.positionPage(plan);
+    // الصفحة اللي «افتح» بيوصلها: صفحة الآية اللي في «واقف عند»، مش أول
+    // صفحة لسه ما اتسجلتش (لو الصفحة متسجلة والوقوف في نصها الاتنين
+    // بيختلفوا، والزرار كان بيفتح الصفحة اللي بعدها).
+    final positionPage = WirdStore.positionAyahPage(plan, quran);
     final doneToday = WirdStore.todayDone(plan) > 0;
     final behind = WirdStore.behindDays(plan);
     final ahead = WirdStore.aheadDays(plan);
@@ -614,12 +617,30 @@ class _KhatmaCard extends StatelessWidget {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  _chip(theme, 'من: ${quran.shortLabel(portionStartAyah)}'),
+                  _chip(
+                    theme,
+                    'من: ${quran.shortLabel(portionStartAyah)}',
+                    onTap: portion.isEmpty
+                        ? null
+                        : () => onOpenPosition(
+                            quran.pageOfAyah(portionStartAyah),
+                          ),
+                  ),
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 8),
                     child: Icon(Icons.arrow_back, size: 16),
                   ),
-                  _chip(theme, 'لحد: ${quran.shortLabel(quran.lastAyahOfPage(portion.endPage))}'),
+                  _chip(
+                    theme,
+                    'لحد: ${quran.shortLabel(quran.lastAyahOfPage(portion.endPage))}',
+                    onTap: portion.isEmpty
+                        ? null
+                        : () => onOpenPosition(
+                            quran.pageOfAyah(
+                              quran.lastAyahOfPage(portion.endPage),
+                            ),
+                          ),
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -750,13 +771,31 @@ class _KhatmaCard extends StatelessWidget {
     ],
   );
 
-  Widget _chip(ThemeData theme, String text) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-    decoration: BoxDecoration(
-      color: theme.colorScheme.surface,
+  /// شيب نصي. لو [onTap] موجود بيبقى زرار بيفتح صفحة الآية اللي جواه.
+  Widget _chip(ThemeData theme, String text, {VoidCallback? onTap}) {
+    final content = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (onTap != null) ...[
+            Icon(Icons.menu_book, size: 14, color: theme.colorScheme.primary),
+            const SizedBox(width: 5),
+          ],
+          Text(text, style: const TextStyle(fontSize: 13)),
+        ],
+      ),
+    );
+    if (onTap == null) return content;
+    return InkWell(
+      onTap: onTap,
       borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: theme.colorScheme.outlineVariant),
-    ),
-    child: Text(text, style: const TextStyle(fontSize: 13)),
-  );
+      child: content,
+    );
+  }
 }

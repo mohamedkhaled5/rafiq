@@ -190,4 +190,43 @@ void main() {
       expect(WirdStore.portionEdges(p, q), <int>[16, 20]);
     });
   });
+
+  // كارت الختمة بيعرض «واقف عند» بالآية، وزرار «افتح» لازم يفتح صفحة الآية
+  // دي. قبل كده كان بيفتح أول صفحة لسه ما اتسجلتش، ولو الوقوف في نص صفحة
+  // متسجلة كان بيفتح الصفحة اللي بعدها.
+  group('صفحة زرار «افتح» في كارت الختمة', () {
+    test('وقوف في نص الصفحة: الزرار يفتح صفحة الآية اللي واقف عندها', () {
+      final p = _khatma();
+      _mark(p, q, 149);
+      // الموضع بالصفحات بقى 2، لكن اللي واقف عنده (150) لسه في صفحة 1.
+      expect(WirdStore.positionPage(p), 2);
+      expect(WirdStore.firstUnreadAyah(p, q), 150);
+      expect(WirdStore.positionAyahPage(p, q), 1);
+    });
+
+    test('آخر آية في الصفحة: الزرار يفتح الصفحة اللي بعدها', () {
+      final p = _khatma();
+      _mark(p, q, 151);
+      expect(WirdStore.firstUnreadAyah(p, q), 152);
+      expect(WirdStore.positionPage(p), 2);
+      expect(WirdStore.positionAyahPage(p, q), 2);
+    });
+
+    test('أول آية في الصفحة: الزرار يفتح صفحتها هي', () {
+      final p = _khatma();
+      _mark(p, q, 151);
+      _mark(p, q, 152);
+      expect(WirdStore.firstUnreadAyah(p, q), 153);
+      expect(q.pageOfAyah(153), 2);
+      expect(WirdStore.positionAyahPage(p, q), 2);
+    });
+
+    test('آخر آية في النطاق: صفحة آخر نصيب', () {
+      final p = _khatma();
+      _mark(p, q, 162);
+      expect(WirdStore.firstUnreadAyah(p, q), 163);
+      expect(q.pageOfAyah(163), 3);
+      expect(WirdStore.positionAyahPage(p, q), 3);
+    });
+  });
 }

@@ -562,6 +562,18 @@ class WirdStore {
   static int positionPage(WirdPlan p) =>
       KhatmaMath.firstUnreadPage(p.khatmaRead, p.scopeStartPage, p.scopeEndPage);
 
+  /// صفحة زرار «افتح» في كارت الختمة: صفحة الآية اللي مكتوبة في «واقف عند».
+  ///
+  /// [positionPage] بيعد بالصفحات، فلو الصفحة اتسجلت والوقوف في نصها بيرجّع
+  /// الصفحة اللي بعدها، والكارت في نفس الوقت بيعرض آية من الصفحة اللي قبلها.
+  /// هنا بناخد صفحة الآية نفسها، ولما مفيش آية (خلص النطاق) بنرجع للموضع
+  /// بالصفحة.
+  static int positionAyahPage(WirdPlan p, WirdQuran q) {
+    final ayah = firstUnreadAyah(p, q);
+    if (ayah != 0) return q.pageOfAyah(ayah);
+    return positionPage(p);
+  }
+
   /// إنشاء ختمة جديدة. النطاق بالصفحات جاهز من الواجهة (WirdQuran).
   static Future<WirdPlan> createKhatma({
     required String name,
