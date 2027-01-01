@@ -301,6 +301,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
       }
     }
   }
+
   void _goToPage(int page) {
     if (page < 1 || page > MushafPageNavigation.totalPages) return;
     if (page == _currentPage || _loading) return;
@@ -326,13 +327,12 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
   }
 
   /// تظليل البحث: الكلمة بلون حبرها على تظليل البحث.
-  QvpHighlightStyle _searchHighlightStyle(RafiqColors rc) =>
-      QvpHighlightStyle(
-        mode: 'both',
-        ink: QvpColor.fromColor(rc.onSearchHighlight),
-        band: QvpColor.fromColor(rc.searchHighlight),
-        ms: 180,
-      );
+  QvpHighlightStyle _searchHighlightStyle(RafiqColors rc) => QvpHighlightStyle(
+    mode: 'both',
+    ink: QvpColor.fromColor(rc.onSearchHighlight),
+    band: QvpColor.fromColor(rc.searchHighlight),
+    ms: 180,
+  );
 
   QvpHighlightStyle _audioHighlightStyle(RafiqColors rc) => QvpHighlightStyle(
     mode: 'band',
@@ -391,7 +391,10 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
     final parts = pendingKey.split(':').map(int.parse).toList();
     final wordIdx = _searchWordIndexes(parts, _pendingSearchLen);
     if (wordIdx.isEmpty) return;
-    qvp.highlight(T.words(wordIdx), _searchHighlightStyle(RafiqColors.of(context)));
+    qvp.highlight(
+      T.words(wordIdx),
+      _searchHighlightStyle(RafiqColors.of(context)),
+    );
   }
 
   /// يلوّن آية الصوت لو الصفحة دي هي صفحتها.
@@ -402,7 +405,10 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
     final ayah = _audioAyah;
     if (surah == null || ayah == null) return;
     if (_atlas?.pageOf(surah, ayah) != page) return;
-    qvp.highlight('$surah:$ayah', _audioHighlightStyle(RafiqColors.of(context)));
+    qvp.highlight(
+      '$surah:$ayah',
+      _audioHighlightStyle(RafiqColors.of(context)),
+    );
   }
 
   /// مفتاح ألوان الصفحة اللي اتطبقت على الصفحة المعروضة دلوقتي.
@@ -437,7 +443,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
         QvpDecorationKind.sajdahMark,
         QvpDecorationKind.pageNumber,
       ]) {
-        page.style(Sel.decoration(kind), rc.pageOrnament, layer: QvpLayer.theme);
+        page.style(
+          Sel.decoration(kind),
+          rc.pageOrnament,
+          layer: QvpLayer.theme,
+        );
       }
     } catch (e) {
       debugPrint('page ornament theme failed: $e');
@@ -913,10 +923,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
             if (trailing != null)
               Container(
                 margin: const EdgeInsetsDirectional.only(start: 8),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 2,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: colors.warning.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(6),
@@ -937,7 +944,12 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
   }
 
   /// بطاقة مميزة لأساس التطبيق (المتشابهات والاختبارات).
-  Widget _featuredCard(IconData icon, String title, String subtitle, VoidCallback action) {
+  Widget _featuredCard(
+    IconData icon,
+    String title,
+    String subtitle,
+    VoidCallback action,
+  ) {
     final colors = RafiqColors.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 5, 12, 5),
@@ -1045,9 +1057,8 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
                     child: Container(
                       height: 2,
                       decoration: BoxDecoration(
-                        color: RafiqColors.of(
-                          context,
-                        ).ornament.withValues(alpha: 0.55),
+                        color: RafiqColors.of(context).ornament
+                            .withValues(alpha: 0.55),
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -1100,7 +1111,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
             _menuSection('احفظ وراجع'),
             _menuTile(
               Icons.psychology_outlined,
-              'وضع الحفظ (إخفاء وتسميع وتكرار)',
+              'وضع الحفظ',
               null,
               trailing: 'قريبا',
             ),
@@ -1120,19 +1131,15 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
               'حفظ الصفحة أو موضع الكلمة',
               _page == null || _bookmarkBusy ? null : _saveCurrentBookmark,
             ),
-            _menuTile(
-              Icons.help_outline,
-              'اعرض شرح الصفحات تاني',
-              () async {
-                await HelpSeenStore.reset();
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('تمام. الشرح هيظهر تاني أول مرة تفتح كل صفحة.'),
-                  ),
-                );
-              },
-            ),
+            _menuTile(Icons.help_outline, 'اعرض شرح الصفحات تاني', () async {
+              await HelpSeenStore.reset();
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('تمام. الشرح هيظهر تاني أول مرة تفتح كل صفحة.'),
+                ),
+              );
+            }),
             _menuSection('عن التطبيق'),
             _menuTile(
               Icons.palette_outlined,
@@ -1178,7 +1185,11 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
       }
       try {
         final v = _viewController.toView(start);
-        final h = page.hitTestView(v.dx, v.dy, const QvpHitOptions(maxDistance: 24));
+        final h = page.hitTestView(
+          v.dx,
+          v.dy,
+          const QvpHitOptions(maxDistance: 24),
+        );
         if (h == null || h.word < 0) return;
         _holdOpened = true;
         HapticFeedback.selectionClick();
@@ -1380,15 +1391,15 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
                   ),
                 ),
                 QuranMiniPlayer(
-            key: _audioPlayerKey,
-            startGlobalAyah: _page == null || _page!.ayahKeys().isEmpty
-                ? 1
-                : _globalAyahFromKey(
-                    _page!.ayahKeys().first.$1,
-                    _page!.ayahKeys().first.$2,
-                  ),
-            onAyahChanged: _onAudioAyahChanged,
-          ),
+                  key: _audioPlayerKey,
+                  startGlobalAyah: _page == null || _page!.ayahKeys().isEmpty
+                      ? 1
+                      : _globalAyahFromKey(
+                          _page!.ayahKeys().first.$1,
+                          _page!.ayahKeys().first.$2,
+                        ),
+                  onAyahChanged: _onAudioAyahChanged,
+                ),
               ],
             ),
           ),
@@ -1442,8 +1453,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
                       builder: (barContext) => _topBarButton(
                         icon: Icons.menu,
                         tooltip: 'الأدوات',
-                        onPressed: () =>
-                            Scaffold.of(barContext).openDrawer(),
+                        onPressed: () => Scaffold.of(barContext).openDrawer(),
                       ),
                     ),
                     Expanded(
@@ -1468,10 +1478,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
             )
           // الشريط مخفي: بنسيب مساحة شريط الحالة بس، عشان الصفحة ماتطلعش
           // تحت ساعة الموبايل.
-          : SizedBox(
-              height: topInset,
-              width: double.infinity,
-            ),
+          : SizedBox(height: topInset, width: double.infinity),
     );
   }
 
@@ -1619,10 +1626,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
         final dx = -0.18 * _turnDirection * (1 - t);
         return Opacity(
           opacity: 0.45 + 0.55 * t,
-          child: FractionalTranslation(
-            translation: Offset(dx, 0),
-            child: page,
-          ),
+          child: FractionalTranslation(translation: Offset(dx, 0), child: page),
         );
       },
       child: child,
@@ -1829,6 +1833,7 @@ class _MushafReaderScreenState extends ConsumerState<MushafReaderScreen>
       ],
     );
   }
+
   /// الصفحة دي عليها ورد لسه ما اتسجلش؟ بيحدد ظهور "تمت القراءة حتى هنا"
   /// في بطاقة الآية (الدوسة الطويلة)، وبيحدّث أطراف الورد اللي بتتظلل بالأخضر.
   Future<void> _refreshWird() async {
